@@ -548,14 +548,20 @@ impl Cx {
 
   /// Runs in the context that a group is read in.
   pub(crate) fn within<R>(&mut self, group: &Group, run: impl FnOnce(&mut Self) -> R) -> R {
-    let Some(context) = group.context else {
-      return run(self);
-    };
     let old = (self.context, self.contexts);
-    (self.context, self.contexts) = (context, group.table.contexts);
+    self.enter_group(group);
     let result = run(self);
     (self.context, self.contexts) = old;
     result
+  }
+
+  /// Goes into the context of a group. Where no layer above names the contexts, it names them.
+  fn enter_group(&mut self, group: &Group) {
+    if let Some(context) = group.context {
+      (self.context, self.contexts) = (context, group.table.contexts);
+    } else if self.contexts.is_empty() {
+      self.contexts = group.table.contexts;
+    }
   }
 
   /// Runs for what stands in the parentheses of a word, in the context that the word's group is
@@ -570,9 +576,7 @@ impl Cx {
     let old = (self.context, self.contexts);
     while let Some(Step::Group(index, name)) = table.step(word, Some(self.context)) {
       let group = &table.groups[index];
-      if let Some(context) = group.context {
-        (self.context, self.contexts) = (context, group.table.contexts);
-      }
+      self.enter_group(group);
       (table, word) = (group.table, name);
     }
     let result = run(self);
