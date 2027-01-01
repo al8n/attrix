@@ -62,3 +62,63 @@ struct NoEntry;
 /// const _: () = <Option<Box<List<Given<Group>>>> as Value>::TABLES;
 /// ```
 struct Tables;
+
+/// Two words of one name, in a group that says so itself, with no line of the author's:
+///
+/// ```
+/// #[derive(attrix::Attrix, Clone)]
+/// struct View { skip: attrix::Flag }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Top { skip: attrix::Flag, #[attrix(flatten, hide(skip))] view: View }
+/// ```
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct View { skip: attrix::Flag }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Top { skip: attrix::Flag, #[attrix(flatten)] view: View }
+/// ```
+///
+/// With a parameter that nobody has settled:
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct View { skip: attrix::Flag }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Top<X: attrix::Words> {
+///   skip: attrix::Flag,
+///   #[attrix(flatten)] view: View,
+///   #[attrix(flatten)] extra: X,
+/// }
+/// ```
+///
+/// In the parentheses of a word, where the parameter is settled:
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Inner<X: attrix::Words> { skip: attrix::Flag, #[attrix(flatten)] extra: X }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Extra { skip: attrix::Flag }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Top { inner: Option<Inner<Extra>> }
+/// ```
+struct Derived;
+
+/// A group that is read in a context of its own, and not in one that it does not have:
+///
+/// ```
+/// #[derive(attrix::Attrix, Clone)]
+/// #[attrix(contexts(on_type, on_field))]
+/// struct View { #[attrix(only(on_type))] skip: attrix::Flag }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Top { skip: attrix::Flag, #[attrix(flatten(context = on_field))] view: View }
+/// ```
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// #[attrix(contexts(on_type, on_field))]
+/// struct View { #[attrix(only(on_type))] skip: attrix::Flag }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Top { skip: attrix::Flag, #[attrix(flatten(context = on_feld))] view: View }
+/// ```
+struct InContext;

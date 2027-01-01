@@ -1,38 +1,38 @@
 //! The lookup of a word, and what is said of a name that is none.
+#![allow(dead_code, unexpected_cfgs)]
 
 mod common;
 
-use attrix::{Flag, Words};
+use attrix::{Attrix, Flag, Words};
 use common::*;
 
-group! {
-  Seq { seq: Flag, len: Option<Number>, rand: Flag, name: Option<Any>, skip: Flag }
-  main: None,
-  own: &[
-    Entry { was: &["vec", "members"], ..Entry::of::<Flag>("seq") },
-    Entry::of::<Option<Number>>("len"),
-    Entry {
-      feature: Some(Feature { name: "rand", of: "the library", on: false }),
-      ..Entry::of::<Flag>("rand")
-    },
-    Entry { only: &["on_field"], ..Entry::of::<Option<Any>>("name") },
-    Entry::of::<Flag>("skip"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+#[attrix(of = "the library")]
+struct Seq {
+  #[attrix(was(vec, members))]
+  seq: Flag,
+  len: Option<Number>,
+  #[attrix(feature = "rand")]
+  rand: Flag,
+  #[attrix(only(on_field))]
+  name: Option<Any>,
+  skip: Flag,
 }
 
-group! {
-  OnType { ctor: Flag }
-  main: None,
-  own: &[Entry::of::<Flag>("ctor")],
+#[derive(Attrix, Clone, Debug)]
+struct OnType {
+  ctor: Flag,
 }
 
-group! {
-  Top { tag: Option<Number> } { seq: Seq }
-  main: None,
-  own: &[Entry::of::<Option<Number>>("tag")],
-  groups: &[Group { hide: &["skip"], rename: &[("seq", "list")], ..Group::of::<Seq>("seq") }],
-  contexts: &[("on_type", "a type"), ("on_field", "a field")],
-  elsewhere: &[(p::table_of::<OnType>, "a type, and not for a field")],
+#[derive(Attrix, Clone, Debug)]
+#[attrix(
+  contexts(on_type = "a type", on_field = "a field"),
+  elsewhere(OnType = "a type, and not for a field")
+)]
+struct Top {
+  tag: Option<Number>,
+  #[attrix(flatten, hide(skip), rename(seq = list))]
+  seq: Seq,
 }
 
 fn on_type(text: &str) -> Vec<String> {
@@ -104,18 +104,15 @@ fn a_word_whose_feature_is_off() {
   );
 }
 
-group! {
-  Short { ty: Option<Ty> }
-  main: Some(("type", <Option<Ty> as attrix::Value>::FORMS)),
-  own: &[Entry {
-    feature: Some(Feature { name: "types", of: "the library", on: false }),
-    ..Entry::of::<Option<Ty>>("type")
-  }],
+#[derive(Attrix, Clone, Debug)]
+#[attrix(of = "the library")]
+struct Short {
+  #[attrix(name = type, main, feature = "types")]
+  ty: Option<Ty>,
 }
-group! {
-  From { from: Option<Short> }
-  main: None,
-  own: &[Entry::of::<Option<Short>>("from")],
+#[derive(Attrix, Clone, Debug)]
+struct From {
+  from: Option<Short>,
 }
 
 #[test]
@@ -134,19 +131,16 @@ fn a_context_that_the_group_does_not_name() {
 }
 
 // At every depth: the word is hidden inside the parentheses of another one as well.
-group! {
-  Inner { string: Flag, bytes: Flag }
-  main: None,
-  own: &[
-    Entry { only: &["rust"], ..Entry::of::<Flag>("string") },
-    Entry::of::<Flag>("bytes"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct Inner {
+  #[attrix(only(rust))]
+  string: Flag,
+  bytes: Flag,
 }
-group! {
-  Outer { list: Option<Inner> }
-  main: None,
-  own: &[Entry::of::<Option<Inner>>("list")],
-  contexts: &[("rust", "Rust"), ("schema", "a schema")],
+#[derive(Attrix, Clone, Debug)]
+#[attrix(contexts(rust = "Rust", schema = "a schema"))]
+struct Outer {
+  list: Option<Inner>,
 }
 
 #[test]
@@ -158,14 +152,13 @@ fn a_context_goes_into_the_parentheses() {
 }
 
 // Two words of one name, of two contexts.
-group! {
-  Split { a: Option<Number>, b: Flag }
-  main: None,
-  own: &[
-    Entry { only: &["left"], ..Entry::of::<Option<Number>>("w") },
-    Entry { only: &["right"], ..Entry::of::<Flag>("w") },
-  ],
-  contexts: &[("left", "the left"), ("right", "the right")],
+#[derive(Attrix, Clone, Debug)]
+#[attrix(contexts(left = "the left", right = "the right"))]
+struct Split {
+  #[attrix(name = w, only(left))]
+  a: Option<Number>,
+  #[attrix(name = w, only(right))]
+  b: Flag,
 }
 
 #[test]
@@ -184,11 +177,10 @@ fn each_context_has_its_own_word() {
   );
 }
 
-group! {
-  Many { a: Flag }
-  main: None,
-  own: &[Entry::of::<Flag>("first")],
-  groups: &[],
+#[derive(Attrix, Clone, Debug)]
+struct Many {
+  #[attrix(name = first)]
+  a: Flag,
 }
 
 #[test]

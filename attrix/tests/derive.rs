@@ -1,0 +1,255 @@
+//! What the derive offers: ways in, defaults, parameters, contexts of a group.
+
+#![allow(dead_code)]
+
+mod common;
+
+use attrix::{Arg, Attrix, Cx, Flag, Func, List, Switch, Words, syn};
+use common::*;
+use syn::{Ident, Type, parse_quote};
+
+/// The words of a field.
+#[derive(Attrix, Clone, Debug)]
+#[attrix(name(fuzz, quickcheck))]
+pub struct Four {
+  /// Leaves the field out.
+  skip: Flag,
+  /// The type that is made,
+  /// and then converted.
+  ///
+  /// Not in the table.
+  #[attrix(name = type)]
+  ty: Option<Type>,
+  /// The range.
+  range: Option<Arg>,
+  /// The function that makes it.
+  with: Func,
+}
+
+fn item(text: &str) -> syn::ItemStruct {
+  syn::parse_str(text).expect("a struct")
+}
+
+#[test]
+fn from_attributes() {
+  let read = |text: &str| {
+    let item = item(text);
+    Four::from_attributes(item.ident.span(), &item.attrs)
+  };
+  let four = read("#[fuzz(skip, with = a::b)] #[doc = \"x\"] #[quickcheck(type = u8)] struct S;");
+  let four = four.expect("right");
+  assert!(four.skip.0 && four.ty.is_some());
+  let wrong = read("#[fuzz(skp)] #[quickcheck(with = f, rnge = 3)] struct S;").expect_err("wrong");
+  let texts: Vec<_> = wrong.into_iter().map(|error| error.to_string()).collect();
+  assert_eq!(
+    texts,
+    [
+      "unknown word `skp` in `#[fuzz(..)]`, did you mean `skip`?",
+      "unknown word `rnge` in `#[quickcheck(..)]`, did you mean `range`?",
+    ]
+  );
+  let missing = read("struct S;").expect_err("wrong");
+  assert_eq!(missing.to_string(), "`with` is missing in `#[fuzz(..)]`");
+  assert_eq!(missing.span().source_text().as_deref(), Some("S"));
+}
+
+#[test]
+fn the_arguments_of_an_attribute_macro() {
+  let four: Four = parse_quote!(with = f, range = 1..=3);
+  assert!(four.range.is_some());
+  assert!(syn::parse_str::<Four>("with = f, tpe = u8").is_err());
+}
+
+#[test]
+fn the_table_has_the_docs() {
+  assert_eq!(
+    Four::TABLE.markdown(),
+    "| Word | |\n|---|---|\n| `skip` | Leaves the field out. |\n| `type` | The type that is made, \
+     and then converted. |\n| `range` | The range. |\n| `with` | The function that makes it. |\n"
+  );
+}
+
+const CX: u8 = 7;
+
+// The names of the written code are the author's here, and the expressions do not see the others.
+#[derive(Attrix, Clone, Debug)]
+struct Defaults {
+  #[attrix(default)]
+  draft: Option<u8>,
+  #[attrix(default = CX + 1)]
+  cx: u8,
+  #[attrix(default = "make")]
+  index: u32,
+  #[attrix(default = Func::Expr(parse_quote!(|a, b| a)))]
+  word: Func,
+  #[attrix(default = List(vec![parse_quote!(a)]))]
+  name: List<Ident>,
+  #[attrix(default = Arg::Expr(parse_quote!(3)))]
+  clone: Arg,
+}
+
+fn make() -> u32 {
+  40
+}
+
+#[test]
+fn defaults() {
+  let value = read::<Defaults>("").expect("right");
+  assert_eq!((value.draft, value.cx, value.index), (None, 8, 40));
+  assert_eq!(write(&value).as_deref(), Ok(""));
+  let value = read::<Defaults>("cx = 8, index = 3, name(b)").expect("right");
+  assert_eq!(value.name.0.len(), 1);
+  assert_eq!(write(&value).as_deref(), Ok("index = 3 , name = b"));
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Field<X: Words = (), const N: usize = 0> {
+  tag: Option<u32>,
+  #[attrix(flatten)]
+  extra: X,
+  inner: Option<Inner<X>>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Inner<X>
+where
+  X: Words,
+{
+  #[attrix(flatten)]
+  extra: X,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Extra {
+  more: Flag,
+}
+attrix::check!(Field<Extra>);
+
+#[test]
+fn a_group_with_a_parameter() {
+  assert!(read::<Field>("tag = 3, inner").is_ok());
+  let field = read::<Field<Extra, 3>>("more, inner(more)").expect("right");
+  assert!(field.extra.more.0 && field.inner.expect("written").extra.more.0);
+  assert!(read::<Field>("more").is_err());
+}
+
+// A layer that is read on a type and on a field, at every depth.
+#[derive(Attrix, Clone, Debug)]
+#[attrix(contexts(on_type = "a type", on_field = "a field"))]
+struct View {
+  #[attrix(only(on_type))]
+  ctor: Flag,
+  #[attrix(only(on_field), was(named))]
+  name: Option<Ident>,
+  setter: Option<Setter>,
+  #[attrix(name = len, only(on_type))]
+  all: Option<u8>,
+  #[attrix(name = len, only(on_field))]
+  one: Switch,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Setter {
+  into: Flag,
+  #[attrix(only(on_field))]
+  name: Option<Ident>,
+  #[attrix(only(on_type))]
+  ctor: Flag,
+}
+
+// And one above it, which has other contexts.
+#[derive(Attrix, Clone, Debug)]
+#[attrix(contexts(rust = "Rust", schema = "a schema"))]
+struct Beside {
+  #[attrix(only(rust))]
+  ty: Option<Type>,
+  #[attrix(flatten(context = on_field), rename(name = called))]
+  view: View,
+}
+
+#[test]
+fn a_group_that_is_read_in_a_context_of_its_own() {
+  let read = |context, text: &str| read_in::<Beside>(context, text);
+  for context in ["rust", "schema"] {
+    let value = read(context, "called = a, len = false, setter(into, name = b)").expect("right");
+    assert_eq!(value.view.one, Switch(Some(false)));
+    assert_eq!(
+      write_in(context, &value).as_deref(),
+      Ok("called = a , setter (into , name = b) , len = false")
+    );
+    assert_eq!(
+      read(context, "ctor").expect_err("wrong"),
+      ["`ctor` is for a type"]
+    );
+    assert_eq!(
+      read(context, "setter(ctor)").expect_err("wrong"),
+      ["`ctor` is for a type"]
+    );
+    assert_eq!(
+      read(context, "named = a").expect_err("wrong"),
+      ["`named` is now `called`"]
+    );
+  }
+  assert!(read("rust", "ty = u8, called = a").is_ok());
+  assert_eq!(
+    read("schema", "ty = u8").expect_err("wrong"),
+    ["`ty` is for Rust"]
+  );
+  // The group by itself.
+  assert!(read_in::<View>("on_type", "ctor, len = 3, setter(ctor)").is_ok());
+  let mut value = read("rust", "").expect("right");
+  value.view.ctor = Flag(true);
+  assert_eq!(
+    write_in("rust", &value).expect_err("wrong"),
+    ["`ctor` is for a type"]
+  );
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Tagged {
+  tag: u8,
+  on: Flag,
+}
+#[derive(Attrix, Clone, Debug)]
+struct Seven {
+  #[attrix(flatten, fix(tag = 7))]
+  tagged: Tagged,
+}
+
+#[test]
+fn a_group_whose_required_word_is_fixed_may_stand_alone() {
+  let seven = value_of::<Seven>("v");
+  assert_eq!(seven.expect("right").tagged.tag, 7);
+  assert_eq!(
+    value_of::<Tagged>("v").expect_err("wrong"),
+    ["write `v(..)`"]
+  );
+}
+
+fn value_of<V: attrix::Value>(text: &str) -> Result<V, Vec<String>> {
+  read::<One<V>>(text).map(|one| one.0)
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Long {
+  #[attrix(name = type, main)]
+  ty: Type,
+  max: u8,
+}
+
+#[test]
+fn a_short_form_that_cannot_be_there() {
+  assert!(value_of::<Long>("v(type = U, max = 3)").is_ok());
+  assert_eq!(
+    value_of::<Long>("v = U").expect_err("wrong"),
+    ["write `v(..)`"]
+  );
+}
+
+#[test]
+fn a_reader_written_by_hand() {
+  let mut cx = Cx::default();
+  let four = Four::read_group("with = f, skip, skip".parse().expect("tokens"), &mut cx);
+  assert!(four.is_some());
+  assert_eq!(cx.faults()[0].to_string(), "`skip` is given twice");
+}

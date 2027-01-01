@@ -1,10 +1,11 @@
 //! What the check of a table refuses. It runs in a constant; here it runs in a test, for its text.
+#![allow(dead_code)]
 
 mod common;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use attrix::{Flag, Words};
+use attrix::{Attrix, Flag, Words};
 use common::*;
 
 /// The text with which a table does not compile.
@@ -76,6 +77,7 @@ const fn flat(name: &'static str, table: &'static Table) -> Group {
     hide: &[],
     rename: &[],
     fix: &[],
+    context: None,
   }
 }
 
@@ -487,10 +489,10 @@ fn a_large_table_is_checked_by_the_compiler() {
 }
 
 // A group that holds itself: a table has no word of what stands in the parentheses.
-group! {
-  Label { string: Flag, list: Option<Box<Label>> }
-  main: None,
-  own: &[Entry::of::<Flag>("string"), Entry::of::<Option<Box<Label>>>("list")],
+#[derive(Attrix, Clone, Debug)]
+struct Label {
+  string: Flag,
+  list: Option<Box<Label>>,
 }
 attrix::check!(Label);
 

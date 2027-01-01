@@ -1,33 +1,26 @@
 //! Groups as they are written, and the values that cannot be.
+#![allow(dead_code, unexpected_cfgs)]
 
 mod common;
 
-use attrix::{Flag, List, Switch, Value, Words, syn};
+use attrix::{Attrix, Flag, List, Switch, syn};
 use common::*;
 use syn::{Ident, Visibility, parse_quote};
 
-group! {
-  View { skip: Flag, vis: Option<Visibility>, name: Option<Ident> }
-  main: None,
-  own: &[
-    Entry::of::<Flag>("skip"),
-    Entry::of::<Option<Visibility>>("vis"),
-    Entry::of::<Option<Ident>>("name"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct View {
+  skip: Flag,
+  vis: Option<Visibility>,
+  name: Option<Ident>,
 }
 
 macro_rules! up {
   ($name:ident: $group:ty) => {
-    group! {
-      $name { z: Flag } { view: $group }
-      main: None,
-      own: &[Entry::of::<Flag>("z")],
-      groups: &[Group {
-        hide: &["skip"],
-        rename: &[("name", "called")],
-        fix: &[("vis", "pub(crate)")],
-        ..Group::of::<$group>("view")
-      }],
+    #[derive(Attrix, Clone, Debug)]
+    struct $name {
+      z: Flag,
+      #[attrix(flatten, hide(skip), rename(name = called), fix(vis = pub(crate)))]
+      view: $group,
     }
   };
 }
@@ -82,11 +75,10 @@ fn a_fixed_word_with_another_value() {
     assert_eq!(write(&up).expect_err("wrong"), [text]);
   }
   // By what it means, and not by how the author wrote it.
-  group! {
-    Quoted {} { view: View }
-    main: None,
-    own: &[],
-    groups: &[Group { fix: &[("vis", "\"pub(crate)\"")], ..Group::of::<View>("view") }],
+  #[derive(Attrix, Clone, Debug)]
+  struct Quoted {
+    #[attrix(flatten, fix(vis = "pub(crate)"))]
+    view: View,
   }
   assert_eq!(write(&Quoted { view: view() }).as_deref(), Ok(""));
 }
@@ -125,15 +117,10 @@ fn an_optional_group() {
 }
 
 // Each layer hides, renames or fixes what the one below has left.
-group! {
-  Above {} { up: Up }
-  main: None,
-  own: &[],
-  groups: &[Group {
-    rename: &[("called", "by")],
-    fix: &[("z", "")],
-    ..Group::of::<Up>("up")
-  }],
+#[derive(Attrix, Clone, Debug)]
+struct Above {
+  #[attrix(flatten, rename(called = by), fix(z))]
+  up: Up,
 }
 
 #[test]
@@ -152,17 +139,13 @@ fn two_layers() {
   assert_eq!(write(&vis).expect_err("wrong").len(), 1);
 }
 
-group! {
-  Front { name: Option<Ident>, rand: Flag }
-  main: None,
-  own: &[
-    Entry { only: &["rust"], ..Entry::of::<Option<Ident>>("name") },
-    Entry {
-      feature: Some(Feature { name: "rand", of: "the library", on: false }),
-      ..Entry::of::<Flag>("rand")
-    },
-  ],
-  contexts: &[("rust", "Rust"), ("schema", "a schema")],
+#[derive(Attrix, Clone, Debug)]
+#[attrix(of = "the library", contexts(rust = "Rust", schema = "a schema"))]
+struct Front {
+  #[attrix(only(rust))]
+  name: Option<Ident>,
+  #[attrix(feature = "rand")]
+  rand: Flag,
 }
 
 #[test]
@@ -185,28 +168,22 @@ fn a_word_that_is_not_there() {
 }
 
 // `from = U`, with words that may be left out.
-group! {
-  From { ty: syn::Type, max: Option<u32>, on: Switch }
-  main: Some(("type", <syn::Type as Value>::FORMS)),
-  own: &[
-    Entry::of::<syn::Type>("type"),
-    Entry::of::<Option<u32>>("max"),
-    Entry::of::<Switch>("on"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct From {
+  #[attrix(name = type, main)]
+  ty: syn::Type,
+  max: Option<u32>,
+  on: Switch,
 }
-group! {
-  Plain { on: Flag }
-  main: None,
-  own: &[Entry::of::<Flag>("on")],
+#[derive(Attrix, Clone, Debug)]
+struct Plain {
+  on: Flag,
 }
-group! {
-  Words4 { from: Option<From>, plain: Option<Plain>, list: List<From> }
-  main: None,
-  own: &[
-    Entry::of::<Option<From>>("from"),
-    Entry::of::<Option<Plain>>("plain"),
-    Entry::of::<List<From>>("list"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct Forms4 {
+  from: Option<From>,
+  plain: Option<Plain>,
+  list: List<From>,
 }
 
 #[test]
@@ -219,9 +196,9 @@ fn the_shortest_form() {
     ("plain(on)", "plain (on)"),
     ("list = A, list = B", "list (A , B)"),
   ] {
-    let value = read::<Words4>(text).expect("right");
+    let value = read::<Forms4>(text).expect("right");
     assert_eq!(write(&value).as_deref(), Ok(short));
-    assert!(read::<Words4>(short).is_ok());
+    assert!(read::<Forms4>(short).is_ok());
   }
 }
 
@@ -232,7 +209,7 @@ fn a_list_of_what_does_not_fit_behind_an_equals_sign() {
     max: Some(3),
     on: Switch(None),
   };
-  let value = Words4 {
+  let value = Forms4 {
     from: None,
     plain: None,
     list: List(vec![long]),
@@ -246,7 +223,7 @@ fn a_list_of_what_does_not_fit_behind_an_equals_sign() {
     max: None,
     on: Switch(None),
   };
-  let value = Words4 {
+  let value = Forms4 {
     from: None,
     plain: None,
     list: List(vec![short.clone(), short]),
@@ -257,15 +234,13 @@ fn a_list_of_what_does_not_fit_behind_an_equals_sign() {
 #[test]
 fn a_fault_shows_the_word_it_is_in() {
   let twice = || parse_quote!(a);
-  group! {
-    Inner { all: List<Ident> }
-    main: None,
-    own: &[Entry::of::<List<Ident>>("all")],
+  #[derive(Attrix, Clone, Debug)]
+  struct Inner {
+    all: List<Ident>,
   }
-  group! {
-    Outer { inner: Inner }
-    main: None,
-    own: &[Entry::of::<Inner>("inner")],
+  #[derive(Attrix, Clone, Debug)]
+  struct Outer {
+    inner: Inner,
   }
   let value = Outer {
     inner: Inner {
@@ -277,61 +252,16 @@ fn a_fault_shows_the_word_it_is_in() {
   assert_eq!(cx.faults()[0].inside(), ["x", "inner"]);
 }
 
-/// Words with defaults, as the derive writes them: `max` is 3, and `on` is on.
-#[derive(Clone, Debug)]
+#[derive(Attrix, Clone, Debug)]
 struct Defaults {
+  #[attrix(default = 3)]
   max: u32,
+  #[attrix(default = "on")]
   on: Switch,
 }
 
-impl Words for Defaults {
-  const RAW: Table = Table {
-    of: "Defaults",
-    own: &[
-      Entry {
-        required: false,
-        ..Entry::of::<u32>("max")
-      },
-      Entry::of::<Switch>("on"),
-    ],
-    ..Table::EMPTY
-  };
-  const TABLE: Table = Self::RAW.checked();
-  const REQUIRED: bool = false;
-  type Draft = (<u32 as Value>::Draft, <Switch as Value>::Draft);
-
-  fn words_read(draft: &mut Self::Draft, word: p::Word<'_>, cx: &mut attrix::Cx) {
-    let own = |index, word: p::Word<'_>, cx: &mut attrix::Cx| match index {
-      0 => u32::value_read(&mut draft.0, word, cx),
-      _ => Switch::value_read(&mut draft.1, word, cx),
-    };
-    p::read(&Self::TABLE, word, cx, own, |_, _, _| {});
-  }
-
-  fn words_state(draft: &Self::Draft, name: Option<&str>) -> p::State {
-    let own = |index| match index {
-      0 => u32::value_state(&draft.0),
-      _ => Switch::value_state(&draft.1),
-    };
-    p::state(&Self::TABLE, name, own, |_, _| p::State::No)
-  }
-
-  fn words_finish(draft: Self::Draft, cx: &mut attrix::Cx) -> Option<Self> {
-    let max = p::finish_or(draft.0, "max", cx, || 3);
-    let on = p::finish_or(draft.1, "on", cx, || Switch(Some(true)));
-    Some(Self { max: max?, on: on? })
-  }
-
-  fn words_write(&self, out: &mut p::Writer, cx: &mut attrix::Cx) {
-    p::write_word(&Self::TABLE.own[0], &self.max, Some(&3), out, cx);
-    p::write_word(
-      &Self::TABLE.own[1],
-      &self.on,
-      Some(&Switch(Some(true))),
-      out,
-      cx,
-    );
-  }
+fn on() -> Switch {
+  Switch(Some(true))
 }
 
 #[test]
@@ -357,72 +287,18 @@ fn what_equals_its_default_is_left_out() {
   );
 }
 
-/// `run` needs `limit`, which is 3 by default.
-#[derive(Clone, Debug)]
+#[derive(Attrix, Clone, Debug)]
 struct Limited {
+  #[attrix(needs(limit))]
   run: Flag,
+  #[attrix(default = 3)]
   limit: u32,
 }
 
-impl Words for Limited {
-  const RAW: Table = Table {
-    of: "Limited",
-    own: &[
-      Entry::of::<Flag>("run"),
-      Entry {
-        required: false,
-        ..Entry::of::<u32>("limit")
-      },
-    ],
-    rules: &[Rule {
-      word: "run",
-      link: Link::Needs,
-      others: &["limit"],
-    }],
-    ..Table::EMPTY
-  };
-  const TABLE: Table = Self::RAW.checked();
-  const REQUIRED: bool = false;
-  type Draft = (<Flag as Value>::Draft, <u32 as Value>::Draft);
-
-  fn words_read(draft: &mut Self::Draft, word: p::Word<'_>, cx: &mut attrix::Cx) {
-    let own = |index, word: p::Word<'_>, cx: &mut attrix::Cx| match index {
-      0 => Flag::value_read(&mut draft.0, word, cx),
-      _ => u32::value_read(&mut draft.1, word, cx),
-    };
-    p::read(&Self::TABLE, word, cx, own, |_, _, _| {});
-  }
-
-  fn words_state(draft: &Self::Draft, name: Option<&str>) -> p::State {
-    let own = |index| match index {
-      0 => Flag::value_state(&draft.0),
-      _ => u32::value_state(&draft.1),
-    };
-    p::state(&Self::TABLE, name, own, |_, _| p::State::No)
-  }
-
-  fn words_finish(draft: Self::Draft, cx: &mut attrix::Cx) -> Option<Self> {
-    let state = |name: &str| Self::words_state(&draft, Some(name));
-    p::rules(&Self::TABLE, state, cx);
-    let run = Flag::value_finish(draft.0, "run", cx);
-    let limit = p::finish_or(draft.1, "limit", cx, || 3);
-    Some(Self {
-      run: run?,
-      limit: limit?,
-    })
-  }
-
-  fn words_write(&self, out: &mut p::Writer, cx: &mut attrix::Cx) {
-    p::write_word(&Self::TABLE.own[0], &self.run, None, out, cx);
-    p::write_word(&Self::TABLE.own[1], &self.limit, Some(&3), out, cx);
-  }
-}
-
-group! {
-  Running {} { limited: Limited }
-  main: None,
-  own: &[],
-  groups: &[Group { rename: &[("limit", "max")], ..Group::of::<Limited>("limited") }],
+#[derive(Attrix, Clone, Debug)]
+struct Running {
+  #[attrix(flatten, rename(limit = max))]
+  limited: Limited,
 }
 
 #[test]
@@ -435,29 +311,28 @@ fn a_default_that_a_rule_needs_is_written() {
   assert_eq!(write(&value).as_deref(), Ok("run , max = 3"));
 }
 
-group! {
-  Id { id: u8, fast: Flag }
-  main: None,
-  own: &[Entry::of::<u8>("id"), Entry::of::<Flag>("fast")],
+#[derive(Attrix, Clone, Debug)]
+struct Id {
+  id: u8,
+  fast: Flag,
 }
-group! {
-  Row {} { id: Id }
-  main: None,
-  own: &[],
-  groups: &[Group { fix: &[("fast", "")], ..Group::of::<Id>("id") }],
-  key: Some("id"),
+#[derive(Attrix, Clone, Debug)]
+#[attrix(key = id)]
+struct Row {
+  #[attrix(flatten, fix(fast))]
+  id: Id,
 }
-group! {
-  Strict { strict: Switch, warn: Flag }
-  main: None,
-  own: &[Entry::of::<Switch>("strict"), Entry::of::<Flag>("warn")],
-  rules: &[Rule { word: "warn", link: Link::NeedsOn, others: &["strict"] }],
+#[derive(Attrix, Clone, Debug)]
+struct Strict {
+  strict: Switch,
+  #[attrix(needs(strict = true))]
+  warn: Flag,
 }
-group! {
-  Rows { row: attrix::Each<Row> } { strict: Strict }
-  main: None,
-  own: &[Entry::of::<attrix::Each<Row>>("row")],
-  groups: &[Group::of::<Strict>("strict")],
+#[derive(Attrix, Clone, Debug)]
+struct Rows {
+  row: attrix::Each<Row>,
+  #[attrix(flatten)]
+  strict: Strict,
 }
 
 #[test]

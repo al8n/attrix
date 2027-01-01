@@ -1,46 +1,43 @@
 //! Groups in groups: fixed words, optional groups, and the rules between words.
+#![allow(dead_code)]
 
 mod common;
 
-use attrix::{Flag, check_fixes};
+use attrix::{Attrix, Flag, check_fixes};
 use common::*;
 
-group! {
-  Conv { into: Flag, with: Option<Any>, may_fail: Flag, strict: Option<On>, error: Option<Any> }
-  main: None,
-  own: &[
-    Entry::of::<Flag>("into"),
-    Entry::of::<Option<Any>>("fn"),
-    Entry::of::<Flag>("try"),
-    Entry::of::<Option<On>>("strict"),
-    Entry::of::<Option<Any>>("error"),
-  ],
-  rules: &[
-    Rule { word: "into", link: Link::NotWith, others: &["fn"] },
-    Rule { word: "try", link: Link::Needs, others: &["fn"] },
-    Rule { word: "error", link: Link::NeedsOn, others: &["strict"] },
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct Conv {
+  #[attrix(not_with(fn))]
+  into: Flag,
+  #[attrix(name = fn)]
+  with: Option<Any>,
+  #[attrix(name = try, needs(fn))]
+  may_fail: Flag,
+  strict: Option<On>,
+  #[attrix(needs(strict = true))]
+  error: Option<Any>,
 }
 
 macro_rules! over {
-  ($name:ident: $group:ty, $($field:ident: $value:expr),* $(,)?) => {
-    group! {
-      $name { z: Flag } { conv: $group }
-      main: None,
-      own: &[Entry::of::<Flag>("z")],
-      groups: &[Group { $($field: $value,)* ..Group::of::<$group>("conv") }],
+  ($name:ident: $group:ty $(, $($attrs:tt)*)?) => {
+    #[derive(Attrix, Clone, Debug)]
+    struct $name {
+      z: Flag,
+      #[attrix(flatten $(, $($attrs)*)?)]
+      conv: $group,
     }
   };
 }
 
-over!(Plain: Conv,);
-over!(FixInto: Conv, fix: &[("into", "")]);
-over!(FixFn: Conv, fix: &[("fn", "f")]);
-over!(FixTry: Conv, fix: &[("try", "")]);
-over!(FixError: Conv, fix: &[("error", "E")]);
-over!(FixStrict: Conv, fix: &[("strict", "true")]);
-over!(Renamed: Conv, rename: &[("fn", "with"), ("try", "may_fail")]);
-over!(MaybeTry: Option<Conv>, fix: &[("try", "")]);
+over!(Plain: Conv);
+over!(FixInto: Conv, fix(into));
+over!(FixFn: Conv, fix(fn = f));
+over!(FixTry: Conv, fix(try));
+over!(FixError: Conv, fix(error = E));
+over!(FixStrict: Conv, fix(strict = true));
+over!(Renamed: Conv, rename(fn = with, try = may_fail));
+over!(MaybeTry: Option<Conv>, fix(try));
 
 #[test]
 fn a_word_that_needs_another() {
@@ -120,12 +117,12 @@ fn a_fixed_word_alone_does_not_make_an_optional_group() {
   );
 }
 
-group! {
-  Needy { need: Number, len: Option<Number> }
-  main: None,
-  own: &[Entry::of::<Number>("need"), Entry::of::<Option<Number>>("len")],
+#[derive(Attrix, Clone, Debug)]
+struct Needy {
+  need: Number,
+  len: Option<Number>,
 }
-over!(Maybe: Option<Needy>, rename: &[("need", "want")]);
+over!(Maybe: Option<Needy>, rename(need = want));
 
 #[test]
 fn an_optional_group_with_a_required_word() {
@@ -141,7 +138,7 @@ fn an_optional_group_with_a_required_word() {
 }
 
 // Through two layers: a rename of a rename, and a fix of a renamed word.
-over!(Upper: Renamed, rename: &[("with", "by")], fix: &[("may_fail", "")], hide: &["z"]);
+over!(Upper: Renamed, rename(with = by), fix(may_fail), hide(z));
 
 #[test]
 fn two_layers() {
@@ -150,17 +147,16 @@ fn two_layers() {
   assert_eq!(faults::<Upper>("z"), ["`by` is missing in `#[x(..)]`"]);
 }
 
-group! {
-  View { vis: Option<Vis>, tag: Option<Number> }
-  main: None,
-  own: &[Entry::of::<Option<Vis>>("vis"), Entry::of::<Option<Number>>("tag")],
+#[derive(Attrix, Clone, Debug)]
+struct View {
+  vis: Option<Vis>,
+  tag: Option<Number>,
 }
-over!(Junk: View, fix: &[("vis", "pub(crate) junk more")]);
-over!(NoNumber: View, fix: &[("tag", "x")]);
-over!(NoTokens: View, fix: &[("tag", "(")]);
-over!(WrongForm: View, fix: &[("tag", "")]);
-over!(MaybeJunk: Option<View>, fix: &[("vis", "pub(crate) junk more")]);
-over!(Above: Option<MaybeJunk>,hide: &["z"]);
+over!(Junk: View, fix(vis = pub(crate) junk more));
+over!(NoNumber: View, fix(tag = x));
+over!(WrongForm: View, fix(tag));
+over!(MaybeJunk: Option<View>, fix(vis = pub(crate) junk more));
+over!(Above: Option<MaybeJunk>, hide(z));
 
 #[test]
 fn a_fixed_value_that_cannot_be_read() {
@@ -177,7 +173,6 @@ fn a_fixed_value_that_cannot_be_read() {
     faults::<WrongForm>("z"),
     [text("tag", "", "write `tag = ..`")]
   );
-  assert_eq!(faults::<NoTokens>("z").len(), 1);
   assert_eq!(faults::<MaybeJunk>("z"), std::slice::from_ref(&junk));
   // Nobody wrote a word of the group around it, so only the check sees it.
   assert!(read::<Above>("").is_ok());

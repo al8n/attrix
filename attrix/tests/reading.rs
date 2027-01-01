@@ -1,53 +1,45 @@
 //! The loop over the entries: forms, ends, where it goes on, and how places are counted.
+#![allow(dead_code)]
 
 mod common;
 
-use attrix::{Cx, Flag, Place, Words, syn};
+use attrix::{Attrix, Cx, Flag, Place, Words, syn};
 use common::*;
 use syn::parse::Parser;
 
-group! {
-  View { vis: Option<Vis>, inner: Option<Box<View>>, ty: Option<Ty> }
-  main: None,
-  own: &[
-    Entry::of::<Option<Vis>>("vis"),
-    Entry::of::<Option<Box<View>>>("inner"),
-    Entry::of::<Option<Ty>>("type"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct View {
+  vis: Option<Vis>,
+  inner: Option<Box<View>>,
+  #[attrix(name = type)]
+  ty: Option<Ty>,
 }
 
-group! {
-  Top {
-    skip: Flag, tag: Option<Number>, value: Option<Any>, ty: Option<Ty>, first: Option<First>,
-    view: Option<View>, own: Option<Inner>,
-  }
-  main: None,
-  own: &[
-    Entry::of::<Flag>("skip"),
-    Entry::of::<Option<Number>>("tag"),
-    Entry::of::<Option<Any>>("value"),
-    Entry::of::<Option<Ty>>("type"),
-    Entry::of::<Option<First>>("first"),
-    Entry::of::<Option<View>>("view"),
-    Entry::of::<Option<Inner>>("own"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct Top {
+  skip: Flag,
+  tag: Option<Number>,
+  value: Option<Any>,
+  #[attrix(name = type)]
+  ty: Option<Ty>,
+  first: Option<First>,
+  view: Option<View>,
+  own: Option<Inner>,
 }
 
-group! {
-  Needy { tag: Number, name: Any, from: Option<From> }
-  main: None,
-  own: &[
-    Entry::of::<Number>("tag"),
-    Entry::of::<Any>("name"),
-    Entry::of::<Option<From>>("from"),
-  ],
+#[derive(Attrix, Clone, Debug)]
+struct Needy {
+  tag: Number,
+  name: Any,
+  from: Option<From>,
 }
 
 // `from = U` and `from(type = U, max = 3)`.
-group! {
-  From { ty: Ty, max: Option<Number> }
-  main: Some(("type", <Ty as attrix::Value>::FORMS)),
-  own: &[Entry::of::<Ty>("type"), Entry::of::<Option<Number>>("max")],
+#[derive(Attrix, Clone, Debug)]
+struct From {
+  #[attrix(name = type, main)]
+  ty: Ty,
+  max: Option<Number>,
 }
 
 fn mark(text: &str, at: &str, place: &str) -> (String, String, String) {

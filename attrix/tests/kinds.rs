@@ -1,10 +1,11 @@
 //! Every kind: what it reads, what it refuses, and that what it writes is read as the same.
+#![allow(dead_code)]
 
 mod common;
 
 use std::num::NonZero;
 
-use attrix::{Arg, Each, Flag, Func, Given, List, Switch, Text, Value, syn};
+use attrix::{Arg, Attrix, Each, Flag, Func, Given, List, Switch, Text, Value, syn};
 use common::*;
 use quote::ToTokens;
 use syn::{Ident, Path, Type, Visibility, WherePredicate};
@@ -261,16 +262,15 @@ fn a_list_refuses() {
 }
 
 // `unique(name = a, on)`
-group! {
-  Unique { name: Option<Ident>, on: Flag }
-  main: None,
-  own: &[Entry::of::<Option<Ident>>("name"), Entry::of::<Flag>("on")],
-  key: Some("name"),
+#[derive(Attrix, Clone, Debug)]
+#[attrix(key = name)]
+struct Unique {
+  name: Option<Ident>,
+  on: Flag,
 }
-group! {
-  Keyless { on: Flag }
-  main: None,
-  own: &[Entry::of::<Flag>("on")],
+#[derive(Attrix, Clone, Debug)]
+struct Keyless {
+  on: Flag,
 }
 
 #[test]
@@ -294,10 +294,9 @@ fn each_stands_for_itself() {
   );
 }
 
-group! {
-  Node { child: Each<Node> }
-  main: None,
-  own: &[Entry::of::<Each<Node>>("child")],
+#[derive(Attrix, Clone, Debug)]
+struct Node {
+  child: Each<Node>,
 }
 
 #[test]
