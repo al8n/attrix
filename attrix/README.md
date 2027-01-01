@@ -9,6 +9,33 @@ one another, and two that share a word do not compile.
 
 It is under construction, and nothing is released yet.
 
+```rust
+use attrix::{Arg, Attrix, Flag, Func, syn};
+
+/// `#[fuzz(type = u32, range = 1..=100, with = Price::new)]`
+#[derive(Attrix, Clone)]
+#[attrix(name = fuzz)]
+struct Field {
+  /// Leaves the field out.
+  skip: Flag,
+  /// The type that is made first.
+  #[attrix(name = type)]
+  ty: Option<syn::Type>,
+  /// The values that are made.
+  range: Option<Arg>,
+  /// The function that makes the field's value.
+  with: Option<Func>,
+}
+
+fn words(field: &syn::Field) -> syn::Result<Field> {
+  let at = syn::spanned::Spanned::span(field);
+  Field::from_attributes(at, &field.attrs)
+}
+```
+
+Each field is a word. Its type says what the word holds, and whether it has to be there. The
+documentation of the derive has all that can be said of a struct and of a field.
+
 ## Minimum supported Rust version
 
 1.87. A major version of `syn` is a major version of attrix, which re-exports it.
