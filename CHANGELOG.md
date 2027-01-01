@@ -14,3 +14,5 @@ opens a new, empty `## Unreleased` above it.
 - Kinds of values: `Arg`, `Func`, `Text`, `Flag`, `Switch`, integers, syntax, `Option`, `Given`, `List`
   and `Each`, and `kind!` for more.
 - Writing of a group as the words that are read as it, and a fault if there are none.
+- `#[derive(Attrix)]` for structs: the words of the fields, groups that are flattened (`hide`,
+  `rename`, `fix`, a context of their own), and the ways in from an attribute.

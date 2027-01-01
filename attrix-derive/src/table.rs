@@ -1,0 +1,149 @@
+//! The table, and what of it is asked for by name.
+
+use proc_macro2::TokenStream;
+use quote::{quote, quote_spanned};
+use syn::{Type, spanned::Spanned};
+
+use crate::{
+  input::Name,
+  model::{Container, Flat, Own, mixed},
+};
+
+impl Container {
+  /// The hidden names of attrix.
+  pub fn hidden(&self) -> TokenStream {
+    let krate = &self.krate;
+    quote!(#krate::__private)
+  }
+
+  /// `<ty as Value>`, with the error at the type if it is none.
+  pub fn value(&self, ty: &Type) -> TokenStream {
+    let krate = &self.krate;
+    quote_spanned!(mixed(ty.span())=> <#ty as #krate::Value>)
+  }
+
+  pub fn words(&self, ty: &Type) -> TokenStream {
+    let krate = &self.krate;
+    quote_spanned!(mixed(ty.span())=> <#ty as #krate::Words>)
+  }
+
+  fn entry(&self, own: &Own, one_of: bool) -> TokenStream {
+    let (p, ty, name) = (self.hidden(), &own.ty, &own.name.text);
+    let mut some = TokenStream::new();
+    if one_of || own.default.is_some() {
+      some.extend(quote!(required: false,));
+    }
+    if !own.was.is_empty() {
+      let was = texts(&own.was);
+      some.extend(quote!(was: #was,));
+    }
+    if !own.only.is_empty() {
+      let only = texts(&own.only);
+      some.extend(quote!(only: #only,));
+    }
+    if let Some(feature) = &own.feature {
+      let of = match (&self.library, self.names.first()) {
+        (Some(of), _) => quote!(#of),
+        (None, Some(name)) => {
+          let name = &name.text;
+          quote!(#name)
+        }
+        (None, None) => quote!(::core::env!("CARGO_PKG_NAME")),
+      };
+      some.extend(quote! {
+        feature: ::core::option::Option::Some(#p::Feature {
+          name: #feature,
+          of: #of,
+          on: ::core::cfg!(feature = #feature),
+        }),
+      });
+    }
+    if !own.doc.is_empty() {
+      let doc = &own.doc;
+      some.extend(quote!(doc: #doc,));
+    }
+    let entry = quote_spanned!(mixed(ty.span())=> #p::Entry::of::<#ty>(#name));
+    match some.is_empty() {
+      true => entry,
+      false => quote!(#p::Entry { #some ..#entry }),
+    }
+  }
+
+  fn group(&self, flat: &Flat) -> TokenStream {
+    let (p, ty, name) = (self.hidden(), &flat.ty, &flat.name.text);
+    let hide = texts(&flat.hide);
+    let rename = flat.rename.iter().map(|(own, new)| {
+      let (own, new) = (&own.text, &new.text);
+      quote!((#own, #new))
+    });
+    let fix = flat.fix.iter().map(|(own, value)| {
+      let own = &own.text;
+      quote!((#own, #value))
+    });
+    let context = flat.context.as_ref().map(|context| {
+      let context = &context.text;
+      quote!(context: ::core::option::Option::Some(#context),)
+    });
+    let group = quote_spanned!(mixed(ty.span())=> #p::Group::of::<#ty>(#name));
+    quote!(#p::Group { hide: #hide, rename: &[#(#rename),*], fix: &[#(#fix),*], #context ..#group })
+  }
+
+  /// The table as it is written. `one_of`: of its words and groups only one may be there.
+  pub fn table<'a>(
+    &self,
+    own: impl Iterator<Item = &'a Own> + Clone,
+    flat: impl Iterator<Item = &'a Flat>,
+    one_of: bool,
+  ) -> TokenStream {
+    let (p, of) = (self.hidden(), self.ident.to_string());
+    let rules = own.clone().flat_map(|own| {
+      let (on, there): (Vec<_>, Vec<_>) = own.needs.iter().cloned().partition(|(_, on)| *on);
+      let names = |all: Vec<(Name, bool)>| all.into_iter().map(|(name, _)| name).collect();
+      let all: [(_, Vec<Name>); 3] = [
+        (quote!(Needs), names(there)),
+        (quote!(NeedsOn), names(on)),
+        (quote!(NotWith), own.not_with.clone()),
+      ];
+      let (p, word) = (self.hidden(), own.name.text.clone());
+      all
+        .into_iter()
+        .filter(|(_, others)| !others.is_empty())
+        .map(move |(link, others)| {
+          let others = texts(&others);
+          quote!(#p::Rule { word: #word, link: #p::Link::#link, others: #others })
+        })
+    });
+    let rules: Vec<_> = rules.collect();
+    let entries = own.map(|own| self.entry(own, one_of));
+    let groups = flat.map(|flat| self.group(flat));
+    let key = self.key.as_ref().map(|key| {
+      let key = &key.text;
+      quote!(key: ::core::option::Option::Some(#key),)
+    });
+    let contexts = self.contexts.iter().map(|(name, text)| {
+      let name = &name.text;
+      quote!((#name, #text))
+    });
+    let elsewhere = self
+      .elsewhere
+      .iter()
+      .map(|(ty, text)| quote!((#p::table_of::<#ty>, #text)));
+    quote! {
+      #p::Table {
+        of: #of,
+        own: &[#(#entries),*],
+        groups: &[#(#groups),*],
+        rules: &[#(#rules),*],
+        contexts: &[#(#contexts),*],
+        elsewhere: &[#(#elsewhere),*],
+        #key
+        ..#p::Table::EMPTY
+      }
+    }
+  }
+}
+
+fn texts(names: &[Name]) -> TokenStream {
+  let names = names.iter().map(|name| &name.text);
+  quote!(&[#(#names),*])
+}

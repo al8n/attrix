@@ -12,6 +12,7 @@ keywords = ["attribute", "derive", "parser", "proc-macro", "syn"]
 categories = ["development-tools::procedural-macro-helpers", "parser-implementations"]
 
 [dependencies]
+attrix-derive.workspace = true
 syn.workspace = true
 quote.workspace = true
 proc-macro2.workspace = true

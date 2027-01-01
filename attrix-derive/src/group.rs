@@ -1,0 +1,364 @@
+//! The code that is written for a struct.
+
+use proc_macro2::{Ident, Span, TokenStream};
+use quote::{format_ident, quote, quote_spanned};
+use syn::{GenericParam, TypeParamBound};
+
+use crate::{
+  input::Without,
+  model::{Body, Container, Own, mixed},
+};
+
+pub fn expand(of: &Container, body: &Body) -> TokenStream {
+  let (draft, words) = (draft(of, body), words(of, body));
+  let (value, ways_in, check) = (value(of, body), ways_in(of), check(of));
+  quote_spanned! {Span::mixed_site()=>
+    #[allow(unused_variables, unreachable_pub, clippy::needless_update)]
+    const _: () = {
+      #draft
+      #words
+      #value
+      #ways_in
+      #check
+    };
+  }
+}
+
+fn draft_name() -> Ident {
+  Ident::new("__AttrixDraft", Span::mixed_site())
+}
+
+/// The drafts of all fields. Its impls are written out, since a derive asks for them of each
+/// parameter.
+fn draft(of: &Container, body: &Body) -> TokenStream {
+  let (draft, (generics, args, bounds)) = (draft_name(), of.generics.split_for_impl());
+  let own = body
+    .own
+    .iter()
+    .map(|(ident, own)| (ident, of.value(&own.ty)));
+  let flat = body
+    .flat
+    .iter()
+    .map(|(ident, flat)| (ident, of.words(&flat.ty)));
+  let (names, types): (Vec<_>, Vec<_>) = own.chain(flat).unzip();
+  let defaults = body.own.iter().filter_map(|(ident, own)| {
+    let Some(Without::Value(value)) = &own.default else {
+      return None;
+    };
+    let ty = &own.ty;
+    Some(quote!(fn #ident() -> #ty { #value }))
+  });
+  let defaults: Vec<_> = defaults.collect();
+  // In a function of its own, no name of the written code is there for the expression.
+  let defaults =
+    (!defaults.is_empty()).then(|| quote!(impl #generics #draft #args #bounds { #(#defaults)* }));
+  quote! {
+    #[doc(hidden)]
+    pub struct #draft #generics #bounds { #(#names: #types::Draft,)* }
+
+    #[automatically_derived]
+    impl #generics ::core::default::Default for #draft #args #bounds {
+      fn default() -> Self {
+        Self { #(#names: ::core::default::Default::default(),)* }
+      }
+    }
+
+    #[automatically_derived]
+    impl #generics ::core::clone::Clone for #draft #args #bounds {
+      fn clone(&self) -> Self {
+        Self { #(#names: ::core::clone::Clone::clone(&self.#names),)* }
+      }
+    }
+
+    #defaults
+  }
+}
+
+/// `match index { 0 => .., 1 => .., _ => rest }`
+pub fn by_index(arms: impl Iterator<Item = TokenStream>, rest: &TokenStream) -> TokenStream {
+  let arms = arms.enumerate().map(|(i, arm)| quote!(#i => #arm,));
+  quote!(match index { #(#arms)* _ => #rest })
+}
+
+fn words(of: &Container, body: &Body) -> TokenStream {
+  let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
+  let (generics, args, bounds) = of.generics.split_for_impl();
+  let draft = draft_name();
+  let own = || {
+    body
+      .own
+      .iter()
+      .map(|(ident, own)| (ident, own, of.value(&own.ty)))
+  };
+  let flat = || {
+    body
+      .flat
+      .iter()
+      .map(|(ident, flat)| (ident, flat, of.words(&flat.ty)))
+  };
+  let table = of.table(
+    body.own.iter().map(|(_, own)| own),
+    body.flat.iter().map(|(_, flat)| flat),
+    false,
+  );
+  // At the type's name, where a text of the check then stands.
+  let checked = quote_spanned!(mixed(ident.span())=> Self::RAW.checked());
+  let required = own().filter(|(_, own, _)| own.default.is_none());
+  let required = required.map(|(_, _, ty)| quote!(#ty::REQUIRED));
+  let required = required.chain(
+    flat()
+      .enumerate()
+      .map(|(i, (_, _, ty))| quote!(Self::RAW.groups[#i].requires(#ty::REQUIRED))),
+  );
+  let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
+  let inner = inner.chain(flat().map(|(_, _, ty)| quote!(#ty::INNER)));
+
+  let nothing = quote!({});
+  let read_own = own().map(|(ident, _, ty)| quote!(#ty::value_read(&mut draft.#ident, word, cx)));
+  let read_own = by_index(read_own, &nothing);
+  let read_flat = flat().map(|(ident, _, ty)| quote!(#ty::words_read(&mut draft.#ident, word, cx)));
+  let read_flat = by_index(read_flat, &nothing);
+  let no = quote!(#p::State::No);
+  let state_own = own().map(|(ident, _, ty)| quote!(#ty::value_state(&draft.#ident)));
+  let state_own = by_index(state_own, &no);
+  let state_flat = flat().map(|(ident, _, ty)| quote!(#ty::words_state(&draft.#ident, name)));
+  let state_flat = by_index(state_flat, &no);
+  let finish_own = own().map(|(ident, own, ty)| finish(of, ident, own, &ty));
+  let finish_flat = flat().enumerate().map(|(i, (ident, flat, _))| {
+    let ty = &flat.ty;
+    quote!(#p::finish_group::<#ty>(&Self::TABLE.groups[#i], draft.#ident, cx))
+  });
+  let names: Vec<_> = own()
+    .map(|(ident, ..)| ident)
+    .chain(flat().map(|(ident, ..)| ident))
+    .collect();
+  let locals: Vec<_> = (0..names.len())
+    .map(|i| format_ident!("field_{i}"))
+    .collect();
+  let finished = finish_own.chain(finish_flat);
+  let write_own = own().enumerate().map(|(i, (ident, own, _))| {
+    let default = default(of, ident, own).map_or_else(
+      || quote!(::core::option::Option::None),
+      |value| quote!(::core::option::Option::Some(&#value)),
+    );
+    quote!(#p::write_word(&Self::TABLE.own[#i], &self.#ident, #default, out, cx);)
+  });
+  let write_flat = flat().enumerate().map(
+    |(i, (ident, ..))| quote!(#p::write_flat(&Self::TABLE.groups[#i], &self.#ident, out, cx);),
+  );
+  quote! {
+    #[automatically_derived]
+    impl #generics #krate::Words for #ident #args #bounds {
+      const RAW: #p::Table = #table;
+      const TABLE: #p::Table = #checked;
+      const INNER: () = { let _: &[()] = &[#(#inner),*]; };
+      const REQUIRED: bool = false #(|| #required)*;
+      type Draft = #draft #args;
+
+      fn words_read(draft: &mut Self::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
+        #p::read(
+          &Self::TABLE,
+          word,
+          cx,
+          |index, word, cx| #read_own,
+          |index, word, cx| #read_flat,
+        )
+      }
+
+      fn words_state(draft: &Self::Draft, name: ::core::option::Option<&str>) -> #p::State {
+        #p::state(&Self::TABLE, name, |index| #state_own, |index, name| #state_flat)
+      }
+
+      fn words_finish(draft: Self::Draft, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
+        let state = |name: &str| Self::words_state(&draft, ::core::option::Option::Some(name));
+        #p::rules(&Self::TABLE, state, cx);
+        #(let #locals = #finished;)*
+        ::core::option::Option::Some(Self { #(#names: #locals?,)* })
+      }
+
+      fn words_write(&self, out: &mut #p::Writer, cx: &mut #krate::Cx) {
+        #(#write_own)*
+        #(#write_flat)*
+      }
+    }
+  }
+}
+
+/// The value that a word has if it is not written.
+fn default(of: &Container, ident: &Ident, own: &Own) -> Option<TokenStream> {
+  let ty = &own.ty;
+  Some(match own.default.as_ref()? {
+    Without::Own => quote!(<#ty as ::core::default::Default>::default()),
+    Without::Value(_) => {
+      let krate = &of.krate;
+      quote!(<<Self as #krate::Words>::Draft>::#ident())
+    }
+  })
+}
+
+fn finish(of: &Container, ident: &Ident, own: &Own, value: &TokenStream) -> TokenStream {
+  let (p, ty, name) = (of.hidden(), &own.ty, &own.name.text);
+  match default(of, ident, own) {
+    Some(default) => quote!(#p::finish_or::<#ty>(draft.#ident, #name, cx, || #default)),
+    None => quote!(#value::value_finish(draft.#ident, #name, cx)),
+  }
+}
+
+/// A group is the value of a word too.
+fn value(of: &Container, body: &Body) -> TokenStream {
+  let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
+  let (generics, args, bounds) = of.generics.split_for_impl();
+  let none = quote!(::core::option::Option::None);
+  // `= value` sets one word, so the others have to do without one.
+  let main = body
+    .own
+    .iter()
+    .find(|(_, own)| own.main)
+    .map(|(ident, main)| {
+      let own = body
+        .own
+        .iter()
+        .filter(|(other, own)| other != ident && own.default.is_none());
+      let own = own
+        .map(|(_, own)| of.value(&own.ty))
+        .map(|ty| quote!(#ty::REQUIRED));
+      let flat = body.flat.iter().enumerate().map(|(i, (_, flat))| {
+        let ty = of.words(&flat.ty);
+        quote!(<Self as #krate::Words>::RAW.groups[#i].requires(#ty::REQUIRED))
+      });
+      let others = own.chain(flat);
+      (
+        quote!(false #(|| #others)*),
+        of.value(&main.ty),
+        &main.name.text,
+      )
+    });
+  let (short, name) = match main {
+    Some((others, ty, name)) => (
+      quote!(if #others { #none } else { ::core::option::Option::Some(#ty::FORMS) }),
+      quote!(if #others { #none } else { ::core::option::Option::Some(#name) }),
+    ),
+    None => (none.clone(), none),
+  };
+  quote! {
+    #[automatically_derived]
+    impl #generics #krate::Value for #ident #args #bounds {
+      const FORMS: #p::Forms = #p::Forms::of_group(<Self as #krate::Words>::REQUIRED, #short);
+      const MAIN: ::core::option::Option<&'static str> = #name;
+      const TABLES: () = { let _ = &<Self as #krate::Words>::TABLE; };
+      type Draft = #p::Nested<<Self as #krate::Words>::Draft>;
+
+      fn value_read(draft: &mut Self::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
+        draft.read::<Self>(word, <Self as #krate::Value>::MAIN, cx)
+      }
+
+      fn value_state(draft: &Self::Draft) -> #p::State {
+        draft.state()
+      }
+
+      fn value_finish(
+        draft: Self::Draft,
+        name: &'static str,
+        cx: &mut #krate::Cx,
+      ) -> ::core::option::Option<Self> {
+        draft.finish::<Self>(name, cx)
+      }
+
+      fn value_write(&self, name: &'static str, out: &mut #p::Writer, cx: &mut #krate::Cx) {
+        #p::write_nested(name, self, out, cx)
+      }
+    }
+  }
+}
+
+/// What a group is read by that has the name of an attribute.
+pub fn ways_in(of: &Container) -> Option<TokenStream> {
+  let (krate, p, ident, vis) = (&of.krate, of.hidden(), &of.ident, &of.vis);
+  let (generics, args, bounds) = of.generics.split_for_impl();
+  let names: Vec<_> = of.names.iter().map(|name| &name.text).collect();
+  let first = names.first()?;
+  // Without a context there is nothing to give it, so only the two with a `Cx` are right.
+  let plain = of.contexts.is_empty();
+  let from_attributes = plain.then(|| {
+    quote! {
+      /// Reads every attribute of this group's name, as one. `at` is the span of the item, for a
+      /// word that is missing where no attribute stands.
+      ///
+      /// # Errors
+      ///
+      /// All faults, as one error.
+      #[allow(dead_code)]
+      #vis fn from_attributes(
+        at: #p::Span,
+        attrs: &[#krate::syn::Attribute],
+      ) -> #krate::syn::Result<Self> {
+        let mut cx = #krate::Cx::default();
+        let value = Self::read_attributes(at, attrs, &mut cx);
+        cx.finish(value)
+      }
+    }
+  });
+  let parse = plain.then(|| {
+    quote! {
+      #[automatically_derived]
+      impl #generics #krate::syn::parse::Parse for #ident #args #bounds {
+        fn parse(input: #krate::syn::parse::ParseStream<'_>) -> #krate::syn::Result<Self> {
+          let mut cx = #krate::Cx::default();
+          let value = Self::read_group(input.parse()?, &mut cx);
+          cx.finish(value)
+        }
+      }
+    }
+  });
+  Some(quote! {
+    #[automatically_derived]
+    impl #generics #ident #args #bounds {
+      #from_attributes
+
+      /// Reads every attribute of this group's name, as one, and puts all faults into `cx`.
+      #[allow(dead_code)]
+      #vis fn read_attributes(
+        at: #p::Span,
+        attrs: &[#krate::syn::Attribute],
+        cx: &mut #krate::Cx,
+      ) -> ::core::option::Option<Self> {
+        #krate::read_attributes(&[#(#names),*], at, attrs, cx)
+      }
+
+      /// Reads what stands between the parentheses, and puts all faults into `cx`.
+      #[allow(dead_code)]
+      #vis fn read_group(
+        tokens: #p::TokenStream,
+        cx: &mut #krate::Cx,
+      ) -> ::core::option::Option<Self> {
+        #krate::read_group(#first, #p::Span::call_site(), tokens, cx)
+      }
+    }
+
+    #parse
+  })
+}
+
+/// Has the table checked by `cargo check`, which looks at no constant that nobody uses. For a group
+/// with parameters it takes the defaults, and no words for one that is a group itself.
+pub fn check(of: &Container) -> Option<TokenStream> {
+  let (krate, ident) = (&of.krate, &of.ident);
+  let args = of.generics.params.iter().map(|param| match param {
+    GenericParam::Lifetime(_) => Some(quote!('static)),
+    GenericParam::Const(param) => param.default.as_ref().map(|(_, value)| quote!({ #value })),
+    GenericParam::Type(param) => match &param.default {
+      Some((_, ty)) => Some(quote!(#ty)),
+      None => {
+        let is_words = |bound: &TypeParamBound| {
+          matches!(bound, TypeParamBound::Trait(bound)
+            if bound.path.segments.last().is_some_and(|last| last.ident == "Words"))
+        };
+        let only_words = param.bounds.len() == 1 && param.bounds.iter().all(is_words);
+        only_words.then(|| quote!(()))
+      }
+    },
+  });
+  let args = args.collect::<Option<Vec<_>>>()?;
+  let args = (!args.is_empty()).then(|| quote!(<#(#args),*>));
+  Some(quote_spanned!(mixed(ident.span())=> #krate::check!(#ident #args);))
+}

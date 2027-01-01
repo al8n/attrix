@@ -24,6 +24,7 @@ mod write;
 #[cfg(doctest)]
 mod doctests;
 
+pub use attrix_derive::Attrix;
 pub use cx::Cx;
 pub use fault::{Fault, Kind, Part};
 pub use input::{check_fixes, read_attributes, read_group};
@@ -60,6 +61,9 @@ pub mod __private {
 #[macro_export]
 macro_rules! check {
   ($group:ty) => {
-    const _: &$crate::__private::Table = &<$group as $crate::Words>::TABLE;
+    const _: () = {
+      let _ = &<$group as $crate::Words>::TABLE;
+      <$group as $crate::Words>::INNER
+    };
   };
 }
