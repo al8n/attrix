@@ -285,7 +285,7 @@ pub fn group<G: Words>(group: &'static Group, value: &G, out: &mut Writer, cx: &
   let before = cx.faults().len();
   cx.through(group, |cx| value.words_write(out, cx));
   if out.only.is_none() && !group.fix.is_empty() && cx.faults().len() == before {
-    check_fixed(group, value, cx);
+    cx.within(group, |cx| check_fixed(group, value, cx));
   }
 }
 

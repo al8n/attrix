@@ -357,6 +357,19 @@ const fn nth(group: &Group, i: usize) -> (&'static str, &'static str) {
 const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
   let inner = collect(group.table);
   check_lists(table, group, &inner);
+  if let Some(context) = group.context {
+    if second(context, group.table.contexts).is_none() {
+      let text = Text::new()
+        .tick(table.of)
+        .push(" reads its group ")
+        .group(group);
+      text
+        .push(" in the context ")
+        .tick(context)
+        .push(", which that does not name")
+        .panic();
+    }
+  }
   let mut i = 0;
   while i < inner.len {
     let mut name = inner.names[i];
@@ -365,6 +378,12 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
       Some(now) => now,
       None => name.name,
     };
+    if let Some(context) = group.context {
+      if !name.only.is_empty() && !is_in(context, name.only) {
+        continue;
+      }
+      name.only = &[];
+    }
     if is_in(name.name, group.hide) {
       if name.required {
         let text = Text::new()
@@ -556,6 +575,25 @@ const fn check_contexts(table: &Table, all: &All) {
       }
       j += 1;
     }
+  }
+}
+
+impl Group {
+  /// Whether the user has to write a word of the group, if `required` says it of the group alone.
+  pub const fn requires(&self, required: bool) -> bool {
+    if !required || self.fix.is_empty() {
+      return required;
+    }
+    let all = collect(self.table);
+    let mut i = 0;
+    while i < all.len {
+      let name = &all.names[i];
+      if name.required && second(name.name, self.fix).is_none() {
+        return true;
+      }
+      i += 1;
+    }
+    false
   }
 }
 

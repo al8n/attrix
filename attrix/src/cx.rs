@@ -7,7 +7,7 @@ use proc_macro2::Span;
 use crate::{
   fault::{Fault, Kind, Part},
   place::{Place, State},
-  table::{Entry, Group},
+  table::{Entry, Group, Table},
 };
 
 /// The levels of parentheses that an attribute may have, its own included.
@@ -216,8 +216,17 @@ impl Cx {
 
   /// The places that have a word which this context has not.
   pub(crate) fn contexts_of(&self, entry: &Entry) -> String {
+    Self::contexts_in(self.contexts, entry)
+  }
+
+  /// The places that have the word, as `table` calls them, which has the word as `name`.
+  pub(crate) fn contexts_at(&self, table: &Table, name: &str, entry: &Entry) -> String {
+    Self::contexts_in(table.contexts_at(name).unwrap_or(self.contexts), entry)
+  }
+
+  fn contexts_in(contexts: &[(&'static str, &'static str)], entry: &Entry) -> String {
     let text = |name: &&'static str| {
-      let text = self.contexts.iter().find(|(context, _)| context == name);
+      let text = contexts.iter().find(|(context, _)| context == name);
       text.map_or(*name, |(_, text)| text)
     };
     entry.only.iter().map(text).collect::<Vec<_>>().join(" or ")
@@ -297,8 +306,20 @@ impl Cx {
     run: impl FnOnce(&mut Self) -> R,
   ) -> R {
     self.level_mut().views.push(group);
-    let result = run(self);
+    let result = self.within(group, run);
     self.level_mut().views.pop();
+    result
+  }
+
+  /// Runs in the context that a group is read in.
+  pub(crate) fn within<R>(&mut self, group: &Group, run: impl FnOnce(&mut Self) -> R) -> R {
+    let Some(context) = group.context else {
+      return run(self);
+    };
+    let old = (self.context, self.contexts);
+    (self.context, self.contexts) = (context, group.table.contexts);
+    let result = run(self);
+    (self.context, self.contexts) = old;
     result
   }
 

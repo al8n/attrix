@@ -98,6 +98,8 @@ pub struct Group {
   /// Words that the user does not have, and the values they get. The value is what stands after
   /// `=`; it is empty for the word alone.
   pub fix: &'static [(&'static str, &'static str)],
+  /// The one of the group's own contexts that it is read in here. `None`: that of the layer above.
+  pub context: Option<&'static str>,
 }
 
 impl Group {
@@ -108,7 +110,13 @@ impl Group {
       hide: &[],
       rename: &[],
       fix: &[],
+      context: None,
     }
+  }
+
+  /// The group's context where the layer above has `outer`. `None` stands for any.
+  pub(crate) fn context_in<'a>(&self, outer: Option<&'a str>) -> Option<&'a str> {
+    outer.map(|outer| self.context.unwrap_or(outer))
   }
 
   /// The group's own name for what the user writes.
@@ -213,7 +221,7 @@ impl Table {
     }
     self.groups.iter().enumerate().find_map(|(i, group)| {
       let name = group.inner(name)?;
-      let (_, entry) = group.table.find(name, context)?;
+      let (_, entry) = group.table.find(name, group.context_in(context))?;
       Some((Step::Group(i, name), entry))
     })
   }
@@ -223,12 +231,25 @@ impl Table {
     self.find(name, context).map(|(_, entry)| entry)
   }
 
+  /// The contexts that a word's group is read in, if they are not those of this table.
+  pub(crate) fn contexts_at(&self, name: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    if self.own.iter().any(|own| own.name == name) {
+      return None;
+    }
+    self.groups.iter().find_map(|group| {
+      let name = group.inner(name)?;
+      group.table.entry(name, None)?;
+      let own = group.context.map(|_| group.table.contexts);
+      group.table.contexts_at(name).or(own)
+    })
+  }
+
   /// Every word that a user may write, in order.
   pub(crate) fn words(&self, context: Option<&str>) -> Vec<(&'static str, &'static Entry)> {
     let own = self.own.iter().filter(|own| own.is_in(context));
     let mut all: Vec<_> = own.map(|own| (own.name, own)).collect();
     for group in self.groups {
-      let words = group.table.words(context).into_iter();
+      let words = group.table.words(group.context_in(context)).into_iter();
       let shown = words.filter(|(name, _)| group.shows(name));
       all.extend(shown.map(|(name, entry)| (group.outer(name), entry)));
     }
@@ -242,7 +263,7 @@ impl Table {
       return Some(own.name);
     }
     self.groups.iter().find_map(|group| {
-      let now = group.table.now(old, context)?;
+      let now = group.table.now(old, group.context_in(context))?;
       (group.shows(now) && !group.hide.contains(&old)).then(|| group.outer(now))
     })
   }

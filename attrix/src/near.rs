@@ -44,7 +44,7 @@ fn refusal(table: &Table, word: &str, cx: &Cx) -> Kind {
   if let Some(entry) = table.entry(word, None) {
     return Kind::Elsewhere {
       word: owned,
-      at: cx.contexts_of(entry),
+      at: cx.contexts_at(table, word, entry),
     };
   }
   let words = table

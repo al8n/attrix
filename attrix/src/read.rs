@@ -91,6 +91,9 @@ pub trait Words: Sized + Clone {
   /// [`RAW`](Self::RAW), checked.
   #[doc(hidden)]
   const TABLE: Table;
+  /// Whoever evaluates it has the tables checked of what stands in the parentheses of its words.
+  #[doc(hidden)]
+  const INNER: () = ();
   /// One of its words has to be there.
   #[doc(hidden)]
   const REQUIRED: bool;

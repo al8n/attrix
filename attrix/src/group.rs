@@ -91,7 +91,8 @@ fn fix<G: Words>(
   value: &'static str,
   cx: &mut Cx,
 ) {
-  let Some(entry) = group.table.entry(name, Some(cx.context())) else {
+  let context = group.context_in(Some(cx.context()));
+  let Some(entry) = group.table.entry(name, context) else {
     return;
   };
   let here = cx.here();

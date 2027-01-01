@@ -88,6 +88,7 @@ impl<T: Value> Value for Box<T> {
 impl<G: Words> Words for Option<G> {
   const RAW: Table = G::RAW;
   const TABLE: Table = G::TABLE;
+  const INNER: () = G::INNER;
   const REQUIRED: bool = false;
   type Draft = G::Draft;
 
