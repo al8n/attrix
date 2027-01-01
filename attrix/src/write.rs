@@ -269,7 +269,9 @@ pub fn word<V: Value>(
     return;
   }
   let mut written = Writer::of_word(entry);
+  let before = cx.faults().len();
   value.value_write(entry.name, &mut written, cx);
+  let has_fault = cx.faults().len() > before;
   let is_refused = |item: &Item| match &item.tail {
     Tail::Alone => entry.no_alone,
     Tail::Eq(_) => entry.no_eq,
@@ -287,7 +289,7 @@ pub fn word<V: Value>(
     .as_ref()
     .is_some_and(|without| written.same(without));
   if written.items.is_empty() {
-    if without.is_some() && !left_out {
+    if !has_fault && (entry.required || without.is_some() && !left_out) {
       unwritten(cx.spell(entry.name), cx);
     }
     return;

@@ -1,6 +1,6 @@
 //! Types, names and the like, which mean the same with and without quotes.
 
-use quote::{ToTokens, quote};
+use quote::ToTokens;
 use syn::{
   Ident, LitStr, Path, Token, Type, Visibility, WherePredicate,
   parse::{Parse, ParseStream},
@@ -47,14 +47,18 @@ kind!(
   |input| bare_or_quoted(input, Ident::parse),
   |ident| ident.to_token_stream()
 );
+// The inherited one has no tokens: it is the value of a word that is not written, and `pub(self)` is
+// another one.
 kind!(
-  Visibility,
+  @impl Visibility,
+  EQ,
   |input| bare_or_quoted(input, visibility),
-  |vis| match vis {
-    // That one has no tokens of its own.
-    Visibility::Inherited => quote!(pub(self)),
-    vis => vis.to_token_stream(),
-  }
+  |name, tokens, out, _| {
+    if !tokens.is_empty() {
+      out.eq(name, tokens);
+    }
+  },
+  |vis| vis.to_token_stream()
 );
 kind!(
   WherePredicate,

@@ -342,3 +342,28 @@ fn what_is_read_back_leaves_the_places_alone() {
   read_group::<Rows>("x", p::Span::call_site(), tokens, &mut cx);
   assert_eq!(cx.faults()[0].to_string(), "`warn` needs `strict = true`");
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Shown {
+  #[attrix(default = Visibility::Inherited)]
+  vis: Visibility,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Asked {
+  vis: Visibility,
+}
+
+#[test]
+fn a_visibility_that_is_not_said() {
+  let explicit = read::<Shown>("vis = pub(self)").expect("right");
+  assert_eq!(write(&explicit).as_deref(), Ok("vis = pub (self)"));
+  let without = read::<Shown>("").expect("right");
+  assert_eq!(write(&without).as_deref(), Ok(""));
+  let vis = Visibility::Inherited;
+  let refused = Err(vec!["the value of `vis` cannot be written".to_owned()]);
+  assert_eq!(write(&Asked { vis: vis.clone() }), refused);
+  let refused = Err(vec!["the value of `v` cannot be written".to_owned()]);
+  assert_eq!(write(&One(Some(vis.clone()))), refused);
+  assert_eq!(write(&One(List(vec![vis]))), refused);
+}

@@ -140,12 +140,6 @@ fn syntax_that_cannot_be_read() {
 }
 
 #[test]
-fn a_visibility_without_tokens_is_written_as_one_with() {
-  let text = write(&One(Visibility::Inherited)).expect("it can be written");
-  assert_eq!(text, written::<Visibility>("v = pub(self)"));
-}
-
-#[test]
 fn text_is_text() {
   same::<Text>("v = \"two words, \\\"quoted\\\"\"");
   assert_eq!(
