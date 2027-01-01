@@ -356,3 +356,114 @@ fn what_equals_its_default_is_left_out() {
     ["the value of `on` cannot be written"]
   );
 }
+
+/// `run` needs `limit`, which is 3 by default.
+#[derive(Clone, Debug)]
+struct Limited {
+  run: Flag,
+  limit: u32,
+}
+
+impl Words for Limited {
+  const RAW: Table = Table {
+    of: "Limited",
+    own: &[
+      Entry::of::<Flag>("run"),
+      Entry {
+        required: false,
+        ..Entry::of::<u32>("limit")
+      },
+    ],
+    rules: &[Rule {
+      word: "run",
+      link: Link::Needs,
+      others: &["limit"],
+    }],
+    ..Table::EMPTY
+  };
+  const TABLE: Table = Self::RAW.checked();
+  const REQUIRED: bool = false;
+  type Draft = (<Flag as Value>::Draft, <u32 as Value>::Draft);
+
+  fn words_read(draft: &mut Self::Draft, word: p::Word<'_>, cx: &mut attrix::Cx) {
+    let own = |index, word: p::Word<'_>, cx: &mut attrix::Cx| match index {
+      0 => Flag::value_read(&mut draft.0, word, cx),
+      _ => u32::value_read(&mut draft.1, word, cx),
+    };
+    p::read(&Self::TABLE, word, cx, own, |_, _, _| {});
+  }
+
+  fn words_state(draft: &Self::Draft, name: Option<&str>) -> p::State {
+    let own = |index| match index {
+      0 => Flag::value_state(&draft.0),
+      _ => u32::value_state(&draft.1),
+    };
+    p::state(&Self::TABLE, name, own, |_, _| p::State::No)
+  }
+
+  fn words_finish(draft: Self::Draft, cx: &mut attrix::Cx) -> Option<Self> {
+    let state = |name: &str| Self::words_state(&draft, Some(name));
+    p::rules(&Self::TABLE, state, cx);
+    let run = Flag::value_finish(draft.0, "run", cx);
+    let limit = p::finish_or(draft.1, "limit", cx, || 3);
+    Some(Self {
+      run: run?,
+      limit: limit?,
+    })
+  }
+
+  fn words_write(&self, out: &mut p::Writer, cx: &mut attrix::Cx) {
+    p::write_word(&Self::TABLE.own[0], &self.run, None, out, cx);
+    p::write_word(&Self::TABLE.own[1], &self.limit, Some(&3), out, cx);
+  }
+}
+
+group! {
+  Running {} { limited: Limited }
+  main: None,
+  own: &[],
+  groups: &[Group { rename: &[("limit", "max")], ..Group::of::<Limited>("limited") }],
+}
+
+#[test]
+fn a_default_that_a_rule_needs_is_written() {
+  for (text, short) in [("limit = 3", ""), ("run, limit = 3", "run , limit = 3")] {
+    let value = read::<Limited>(text).expect("right");
+    assert_eq!(write(&value).as_deref(), Ok(short));
+  }
+  let value = read::<Running>("run, max = 3").expect("right");
+  assert_eq!(write(&value).as_deref(), Ok("run , max = 3"));
+}
+
+group! {
+  Id { id: u8, fast: Flag }
+  main: None,
+  own: &[Entry::of::<u8>("id"), Entry::of::<Flag>("fast")],
+}
+group! {
+  Row {} { id: Id }
+  main: None,
+  own: &[],
+  groups: &[Group { fix: &[("fast", "")], ..Group::of::<Id>("id") }],
+  key: Some("id"),
+}
+group! {
+  Strict { strict: Switch, warn: Flag }
+  main: None,
+  own: &[Entry::of::<Switch>("strict"), Entry::of::<Flag>("warn")],
+  rules: &[Rule { word: "warn", link: Link::NeedsOn, others: &["strict"] }],
+}
+group! {
+  Rows { row: attrix::Each<Row> } { strict: Strict }
+  main: None,
+  own: &[Entry::of::<attrix::Each<Row>>("row")],
+  groups: &[Group::of::<Strict>("strict")],
+}
+
+#[test]
+fn what_is_read_back_leaves_the_places_alone() {
+  let mut cx = attrix::Cx::default();
+  let tokens = "strict = false, warn, row(id = 1)".parse().expect("tokens");
+  read_group::<Rows>("x", p::Span::call_site(), tokens, &mut cx);
+  assert_eq!(cx.faults()[0].to_string(), "`warn` needs `strict = true`");
+}

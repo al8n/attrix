@@ -89,6 +89,17 @@ fn func_is_a_path_in_quotes_and_an_expression_without() {
 }
 
 #[test]
+fn text_as_an_expression_cannot_be_written() {
+  let text: syn::Expr = syn::parse_quote!("make");
+  let refused = "the value of `v` cannot be written";
+  assert_eq!(
+    write(&One(Arg::Expr(text.clone()))).expect_err("wrong"),
+    [refused]
+  );
+  assert_eq!(write(&One(Func::Expr(text))).expect_err("wrong"), [refused]);
+}
+
+#[test]
 fn syntax_means_the_same_in_quotes() {
   for text in ["v = Map<K, Vec<V>>", "v = &'static str", "v = (A, B)"] {
     same::<Type>(text);
@@ -281,6 +292,19 @@ fn each_stands_for_itself() {
       "0/1".into()
     )]
   );
+}
+
+group! {
+  Node { child: Each<Node> }
+  main: None,
+  own: &[Entry::of::<Each<Node>>("child")],
+}
+
+#[test]
+fn many_levels_of_each() {
+  let text = (0..40).fold(String::new(), |inner, _| format!("child({inner})"));
+  let node = read::<Node>(&text).expect("right");
+  assert!(write(&node).is_ok());
 }
 
 #[test]
