@@ -103,6 +103,20 @@ fn what_an_enum_does_not_take() {
 }
 
 #[test]
+fn a_word_is_refused_where_it_stands() {
+  for (variant, word) in [
+    ("/// Doc.\n #[attrix(was(b), needs(c))] A(u8)", "needs"),
+    ("/// Doc.\n #[attrix(flatten)] A", "flatten"),
+    ("/// Doc.\n #[other] #[attrix(default)] A(u8)", "default"),
+    ("/// Doc.\n #[attrix(was(b), fix(c))] A(u8)", "fix"),
+  ] {
+    let input = syn::parse_str(&format!("enum E {{ {variant} }}")).expect("an enum");
+    let error = expand(input).expect_err("it is refused");
+    assert_eq!(error.span().source_text().as_deref(), Some(word));
+  }
+}
+
+#[test]
 fn the_word_of_a_variant() {
   for (name, word) in [
     ("Text", "text"),

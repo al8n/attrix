@@ -129,23 +129,26 @@ pub struct Words {
   hide: Vec<Name>,
   rename: Vec<(Name, Name)>,
   fix: Vec<(Name, String)>,
-  /// The last one that is for a word alone, and for a group alone.
-  for_word: Option<Name>,
-  for_group: Option<Name>,
+  /// All that are written, in their order.
+  seen: Vec<Name>,
 }
 
 impl Words {
   fn read(attrs: &[Attribute]) -> syn::Result<Self> {
     let mut words = Self::default();
     each(attrs, |word, input| words.one(word, input))?;
-    let wrong = match words.flatten {
+    let of_group = ["flatten", "hide", "rename", "fix"];
+    let (word, text) = match words.flatten {
       Some(()) => (
-        &words.for_word,
+        words
+          .seen
+          .iter()
+          .find(|word| !of_group.contains(&&*word.text)),
         "is for a word, and not for a group that is flattened",
       ),
-      None => (&words.for_group, "is for a group, and needs `flatten`"),
+      None => (words.seen(&of_group), "is for a group, and needs `flatten`"),
     };
-    if let (Some(word), text) = wrong {
+    if let Some(word) = word {
       return Err(syn::Error::new(
         word.span,
         format!("`{}` {text}", word.text),
@@ -154,14 +157,14 @@ impl Words {
     Ok(words)
   }
 
+  /// The first of these that is written.
+  fn seen(&self, names: &[&str]) -> Option<&Name> {
+    self.seen.iter().find(|word| names.contains(&&*word.text))
+  }
+
   fn one(&mut self, word: &Name, input: ParseStream<'_>) -> syn::Result<()> {
-    let text = word.text.as_str();
-    match text {
-      "hide" | "rename" | "fix" => self.for_group = Some(word.clone()),
-      "flatten" => {}
-      _ => self.for_word = Some(word.clone()),
-    }
-    match text {
+    self.seen.push(word.clone());
+    match word.text.as_str() {
       "name" => input::once(&mut self.name, word, input::value(input, Name::parse)?),
       "was" => input::list(input, &mut self.was, Name::parse),
       "default" => input::once(&mut self.default, word, input::default(input)?),
@@ -207,17 +210,27 @@ impl Words {
   /// Of a variant, which takes fewer words.
   pub fn of_variant(attrs: &[Attribute], fields: &Fields) -> syn::Result<Self> {
     let words = Self::read(attrs)?;
-    let wrong = |text: &str| Err(syn::Error::new_spanned(&attrs[0], text));
-    if words.main.is_some() || !words.needs.is_empty() || !words.not_with.is_empty() {
-      return wrong("`main`, `needs` and `not_with` are for a field: one variant stands alone");
+    let refuse = |names: &[&str], text: &str| match words.seen(names) {
+      Some(word) => Err(syn::Error::new(word.span, text)),
+      None => Ok(()),
+    };
+    refuse(
+      &["main", "needs", "not_with"],
+      "`main`, `needs` and `not_with` are for a field: one variant stands alone",
+    )?;
+    if !matches!(fields, Fields::Unnamed(_)) {
+      refuse(
+        &["flatten"],
+        "`flatten` is for a variant that holds a group",
+      )?;
     }
-    if words.is_flat() && !matches!(fields, Fields::Unnamed(_)) {
-      return wrong("`flatten` is for a variant that holds a group");
+    if !matches!((&words.default, fields), (Some(Without::Own), Fields::Unit)) {
+      refuse(
+        &["default"],
+        "`default` is for a variant without a value, and has none itself",
+      )?;
     }
-    match (&words.default, fields) {
-      (None, _) | (Some(Without::Own), Fields::Unit) => Ok(words),
-      _ => wrong("`default` is for a variant without a value, and has none itself"),
-    }
+    Ok(words)
   }
 
   pub fn is_flat(&self) -> bool {
