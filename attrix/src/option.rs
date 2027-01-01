@@ -5,6 +5,7 @@ use crate::{
   place::State,
   read::{Value, Word, Words},
   table::{Forms, Table},
+  write::{self, Writer},
 };
 
 /// `None` if the word is not written.
@@ -33,6 +34,14 @@ impl<T: Value> Value for Option<T> {
     match T::value_state(&draft) {
       State::No => Some(None),
       _ => T::value_finish(draft, name, cx).map(Some),
+    }
+  }
+
+  fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx) {
+    if let Some(value) = self {
+      write::some(cx.spell(name), out, cx, |out, cx| {
+        value.value_write(name, out, cx)
+      });
     }
   }
 }
@@ -69,6 +78,10 @@ impl<T: Value> Value for Box<T> {
     )
     .map(Box::new)
   }
+
+  fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx) {
+    T::value_write(self, name, out, cx);
+  }
 }
 
 /// `None` if the user wrote none of its words.
@@ -95,6 +108,14 @@ impl<G: Words> Words for Option<G> {
         }
         Some(None)
       }
+    }
+  }
+
+  fn words_write(&self, out: &mut Writer, cx: &mut Cx) {
+    if let Some(group) = self {
+      write::some(G::TABLE.of.to_owned(), out, cx, |out, cx| {
+        group.words_write(out, cx)
+      });
     }
   }
 }

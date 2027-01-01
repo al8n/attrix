@@ -10,6 +10,8 @@ mod draft;
 mod fault;
 mod group;
 mod input;
+mod kind;
+mod kinds;
 mod near;
 mod option;
 mod place;
@@ -17,13 +19,19 @@ mod read;
 mod reader;
 #[allow(missing_docs)]
 mod table;
+mod write;
+
+#[cfg(doctest)]
+mod doctests;
 
 pub use cx::Cx;
 pub use fault::{Fault, Kind, Part};
 pub use input::{check_fixes, read_attributes, read_group};
+pub use kinds::{Arg, Each, Flag, Func, Given, List, Switch, Text, bare_or_quoted};
 pub use place::Place;
 pub use read::{Value, Words};
 pub use syn;
+pub use write::write_group;
 
 /// What the written code names. It changes in any release.
 #[doc(hidden)]
@@ -34,6 +42,9 @@ pub mod __private {
     place::State,
     read::{Form, Word},
     table::{Entry, Feature, Forms, Group, Link, OtherTable, Rule, Step, Table},
+    write::{
+      Writer, group as write_flat, nested as write_nested, value as write_value, word as write_word,
+    },
   };
   pub use proc_macro2::{Span, TokenStream};
 }

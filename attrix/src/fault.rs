@@ -118,6 +118,23 @@ pub enum Kind {
     /// The reason.
     text: String,
   },
+  /// A value sets a word that a layer has hidden, so it cannot be written.
+  Hidden {
+    /// The word, by the name below that layer.
+    word: String,
+  },
+  /// A value has something else for a word that a layer gives, so it cannot be written.
+  Fixed {
+    /// The word, by the name below that layer.
+    word: String,
+    /// What the layer gives it.
+    value: String,
+  },
+  /// A value has no written form, or one that is read as something else.
+  Unwritten {
+    /// The word, or the type of the group.
+    word: String,
+  },
   /// The macro, or attrix, is wrong, and not its user.
   Mistake {
     /// What is wrong.
@@ -229,6 +246,16 @@ impl Fault {
           "a mistake of this macro, and not yours: it gives `{word}` the value `{value}`: {text}"
         )
       }
+      Kind::Hidden { word } => {
+        format!("the value sets `{word}`, which cannot be written here")
+      }
+      Kind::Fixed { word, value } if value.is_empty() => {
+        format!("the value is without `{word}`, which this macro gives it")
+      }
+      Kind::Fixed { word, value } => {
+        format!("the value has another `{word}` than `{value}`, which this macro gives it")
+      }
+      Kind::Unwritten { word } => format!("the value of `{word}` cannot be written"),
       Kind::Mistake { text } => format!("a mistake of this macro, and not yours: {text}"),
     }
   }

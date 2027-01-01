@@ -8,6 +8,7 @@ use crate::{
   place::{Place, State},
   reader,
   table::{Forms, Table},
+  write::Writer,
 };
 
 /// What follows a word.
@@ -104,6 +105,9 @@ pub trait Words: Sized + Clone {
   /// `None` only if there is a fault that says why.
   #[doc(hidden)]
   fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self>;
+  /// Writes what the user writes for it. What reading cannot give is a fault.
+  #[doc(hidden)]
+  fn words_write(&self, out: &mut Writer, cx: &mut Cx);
 }
 
 /// What a word may hold.
@@ -148,4 +152,7 @@ pub trait Value: Sized + Clone {
   /// `None` only if there is a fault that says why.
   #[doc(hidden)]
   fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self>;
+  /// Writes the word in its shortest form, or nothing if that means the same.
+  #[doc(hidden)]
+  fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx);
 }

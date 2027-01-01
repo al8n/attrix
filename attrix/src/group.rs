@@ -9,6 +9,7 @@ use crate::{
   place::State,
   read::{Form, Value, Word, Words},
   table::{Forms, Group, Link, Step, Table},
+  write::Writer,
 };
 
 /// The checked table as a reference, for a group that names it as another place.
@@ -215,4 +216,6 @@ impl Words for () {
   fn words_finish((): (), _: &mut Cx) -> Option<Self> {
     Some(())
   }
+
+  fn words_write(&self, _: &mut Writer, _: &mut Cx) {}
 }

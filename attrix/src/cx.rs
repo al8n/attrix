@@ -293,6 +293,11 @@ impl Cx {
     result
   }
 
+  /// The groups of this level that are being read or written, the outermost first.
+  pub(crate) fn views(&self) -> Vec<&'static Group> {
+    self.level().views.clone()
+  }
+
   /// Runs for an optional group that is there because of the word at `place`.
   pub(crate) fn because<R>(&mut self, place: Place, run: impl FnOnce(&mut Self) -> R) -> R {
     let old = self.level_mut().because.replace(place);

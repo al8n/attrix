@@ -28,6 +28,23 @@ pub(crate) fn words(table: &Table, input: ParseStream<'_>, cx: &mut Cx, take: Ta
   });
 }
 
+/// Reads the values of a list, each as if it stood behind the `=` of `word`.
+pub(crate) fn values(word: &str, input: ParseStream<'_>, cx: &mut Cx, take: Take<'_>) {
+  entries(input, cx, &mut |input, place, cx| {
+    cx.enter(place, word, input.span(), input.span());
+    let state = State::At(place.clone());
+    take(
+      Word {
+        name: "",
+        written: word,
+        state,
+        form: Form::Eq(input),
+      },
+      cx,
+    );
+  });
+}
+
 type One<'t> = &'t mut dyn FnMut(ParseStream<'_>, &Place, &mut Cx);
 
 fn entries(input: ParseStream<'_>, cx: &mut Cx, one: One<'_>) {
