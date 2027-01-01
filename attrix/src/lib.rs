@@ -1,3 +1,72 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+mod check;
+#[allow(missing_docs)]
+mod choice;
+mod cx;
+// Its names are for the written code, and the docs do not show them.
+#[allow(missing_docs)]
+mod draft;
+mod fault;
+mod group;
+mod input;
+mod kind;
+mod kinds;
+mod near;
+mod option;
+mod place;
+mod read;
+mod reader;
+#[allow(missing_docs)]
+mod table;
+mod write;
+
+#[cfg(doctest)]
+mod doctests;
+
+pub use attrix_derive::Attrix;
+pub use cx::Cx;
+pub use fault::{Fault, Kind, Part};
+pub use input::{check_fixes, read_attributes, read_group};
+pub use kinds::{Arg, Each, Flag, Func, Given, List, Switch, Text, bare_or_quoted};
+pub use place::Place;
+pub use read::{Value, Words};
+pub use syn;
+pub use write::write_group;
+
+/// What the written code names. It changes in any release.
+#[doc(hidden)]
+pub mod __private {
+  pub use crate::{
+    choice::{Choice, one_of, write_flat_variant, write_variant},
+    draft::{Nested, Slot},
+    group::{finish_group, finish_or, read, rules, state, table_of},
+    place::State,
+    read::{Form, Word},
+    table::{Entry, Feature, Forms, Group, Link, OtherTable, Rule, Step, Table},
+    write::{
+      Writer, group as write_flat, nested as write_nested, value as write_value, word as write_word,
+    },
+  };
+  pub use proc_macro2::{Span, TokenStream};
+}
+
+/// Has the words of a group checked where it is written.
+///
+/// Two words of one name do not compile. For a group with a parameter that shows only where the
+/// parameter is settled, and `cargo check` looks there only if this names the very type:
+///
+/// ```
+/// attrix::check!(());
+/// ```
+#[macro_export]
+macro_rules! check {
+  ($group:ty) => {
+    const _: () = {
+      let _ = &<$group as $crate::Words>::TABLE;
+      <$group as $crate::Words>::INNER
+    };
+  };
+}
