@@ -81,6 +81,7 @@ const fn flat(name: &'static str, table: &'static Table) -> Group {
     hide: &[],
     rename: &[],
     fix: &[],
+    optional: false,
     context: None,
   }
 }

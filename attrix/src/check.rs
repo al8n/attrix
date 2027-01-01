@@ -64,6 +64,8 @@ struct Name {
   /// The group it comes from. `None`: the table itself.
   from: Option<&'static Group>,
   required: bool,
+  /// It is required only if another word of its group is there.
+  optional: bool,
   only: &'static [&'static str],
   /// Of an earlier name: the one it has now.
   now: Option<&'static str>,
@@ -109,6 +111,7 @@ impl All {
       name: "",
       from: None,
       required: false,
+      optional: false,
       only: &[],
       now: None,
     };
@@ -336,6 +339,7 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
       name: own.name,
       from: None,
       required,
+      optional: false,
       only,
       now: None,
     },
@@ -349,6 +353,7 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
         name: own.was[i].0,
         from: None,
         required: false,
+        optional: false,
         only,
         now,
       },
@@ -479,6 +484,7 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
       }
     }
     name.from = Some(group);
+    name.optional = name.optional || group.optional;
     all.add(table, name);
   }
   let mut i = 0;
@@ -708,7 +714,7 @@ impl Group {
     let mut i = 0;
     while i < all.len {
       let name = &all.names[i];
-      if name.required && second(name.name, self.fix).is_none() {
+      if name.required && !name.optional && second(name.name, self.fix).is_none() {
         return true;
       }
       i += 1;

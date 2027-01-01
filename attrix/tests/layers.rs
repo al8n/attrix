@@ -241,3 +241,42 @@ fn an_optional_group_with_a_fixed_word_is_written() {
   let fault = "the value is without `enabled`, which this macro gives it";
   assert_eq!(write(&FixCounted { counted }), Err(vec![fault.to_owned()]));
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct NeedsPath {
+  path: syn::Path,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct MayHavePath {
+  size: u8,
+  #[attrix(flatten)]
+  extra: Option<NeedsPath>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct SizeGiven {
+  #[attrix(flatten, fix(size = 1))]
+  base: MayHavePath,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct HasPath {
+  size: u8,
+  #[attrix(flatten)]
+  extra: NeedsPath,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct PathMissing {
+  #[attrix(flatten, fix(size = 1))]
+  base: HasPath,
+}
+
+#[test]
+fn what_an_optional_group_requires_is_not_required() {
+  for text in ["v", "v()", "v(path = a)"] {
+    assert!(read::<One<SizeGiven>>(text).is_ok(), "{text}");
+  }
+  assert_eq!(faults::<One<PathMissing>>("v"), ["write `v(..)`"]);
+}

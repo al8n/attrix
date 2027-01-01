@@ -149,6 +149,8 @@ pub struct Group {
   /// Words that the user does not have, and the values they get. The value is what stands after
   /// `=`; it is empty for the word alone.
   pub fix: &'static [(&'static str, &'static str)],
+  /// None of its words has to be there, so what some of them require is not asked for.
+  pub optional: bool,
   /// The one of the group's own contexts that it is read in here. `None`: that of the layer above.
   pub context: Option<&'static str>,
 }
@@ -161,6 +163,7 @@ impl Group {
       hide: &[],
       rename: &[],
       fix: &[],
+      optional: !G::REQUIRED,
       context: None,
     }
   }
