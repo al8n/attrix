@@ -339,3 +339,23 @@ struct Options {
 fn a_group_of_the_same_name_in_another_module() {
   assert!(read::<Options>("loud").expect("right").shared.loud.0);
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Row {
+  #[attrix(main)]
+  on: Switch,
+  #[attrix(flatten)]
+  options: shared::Options,
+}
+
+#[test]
+fn a_word_that_is_a_switch_or_a_group() {
+  for (text, short) in [
+    ("v", "v"),
+    ("v = false", "v = false"),
+    ("v(loud)", "v (loud)"),
+  ] {
+    let row = read::<One<Row>>(text).expect("right");
+    assert_eq!(write(&row).as_deref(), Ok(short));
+  }
+}

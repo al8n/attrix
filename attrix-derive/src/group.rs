@@ -133,7 +133,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   // Each group by itself, since the table needs this constant where a type holds itself.
   let required = required.chain(flat().map(|(_, flat, ty)| {
     let group = of.group(flat);
-    quote!(#group.requires(#ty::REQUIRED))
+    quote!((#group).requires(#ty::REQUIRED))
   }));
   let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
   let inner = inner.chain(flat().map(|(_, _, ty)| quote!(#ty::INNER)));
@@ -252,7 +252,7 @@ fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
         .map(|ty| quote!(#ty::REQUIRED));
       let flat = body.flat.iter().map(|(_, flat)| {
         let (group, ty) = (of.group(flat), of.words(&flat.ty));
-        quote!(#group.requires(#ty::REQUIRED))
+        quote!((#group).requires(#ty::REQUIRED))
       });
       let others = own.chain(flat);
       (
