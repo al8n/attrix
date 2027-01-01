@@ -26,3 +26,13 @@ opens a new, empty `## Unreleased` above it.
   own.
 - `no_alone`, and `allow_same` for a `List` or an `Each` in which the same may stand twice.
 - `Cx::places` gives the places of a word, for the checks that an author makes after the reading.
+- More kinds: `bool`, `char`, `String`, `PathBuf`, floats, more types of `syn`, `Rc`, `Arc` and sets.
+- A word that stands one level too high or too low is told where it belongs, and the derive's own
+  words have near names. `nearest` finds the nearest name for a check of the author's.
+- `Cx::add` and `Cx::check` collect the author's own errors beside the faults of the reading.
+- `rename_all`, `skip`, and a `default` of the whole struct.
+- `map`, `try_map` and `with`: a function makes the field from what is read.
+- `alone` and `eq`: what a group's word means with nothing behind it, and a function that reads
+  `word = ..`.
+- `Named` and maps: values under names that the user chooses. `rest` takes the words that no table
+  knows, and `Any` is a word of which nothing is known.

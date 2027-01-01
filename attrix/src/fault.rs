@@ -35,6 +35,27 @@ pub enum Kind {
     /// Where it belongs, in the words of the macro's author.
     at: String,
   },
+  /// The word stands in the parentheses of another one.
+  Inside {
+    /// The word.
+    word: String,
+    /// The words that it can stand in.
+    around: Vec<String>,
+  },
+  /// The word stands beside the one in whose parentheses it is written.
+  Beside {
+    /// The word.
+    word: String,
+    /// The word around it.
+    around: String,
+  },
+  /// The word is a name of the user's, where such are taken, and nearly a word of the macro.
+  Like {
+    /// The name.
+    word: String,
+    /// The word that is most like it.
+    near: String,
+  },
   /// The name is one of an earlier version.
   Renamed {
     /// The earlier name.
@@ -259,6 +280,16 @@ impl Fault {
         )
       }
       Kind::Elsewhere { word, at } => format!("`{word}` is for {at}"),
+      Kind::Inside { word, around } => {
+        let around: Vec<_> = around.iter().map(|word| format!("{word}(..)")).collect();
+        format!("`{word}` stands in {}", names(&around, " or "))
+      }
+      Kind::Beside { word, around } => {
+        format!("`{word}` stands beside `{around}(..)`, and not in it")
+      }
+      Kind::Like { word, near } => {
+        format!("did you mean `{near}`? If `{word}` is a name of your own, write `\"{word}\"`")
+      }
       Kind::Renamed { old, new } => format!("`{old}` is now `{new}`"),
       Kind::Feature { word, feature, of } => {
         format!("`{word}` needs the feature `{feature}` of {of}")

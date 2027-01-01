@@ -30,7 +30,12 @@ fn words_that_it_does_not_take() {
     #[attrix(nme = x)]
     struct A {}
   });
-  assert!(unknown[0].starts_with("unknown word `nme`; it takes `name`, "));
+  assert_eq!(unknown, ["unknown word `nme`, did you mean `name`?"]);
+  let unknown = wrong(parse_quote! {
+    #[attrix(colour = x)]
+    struct A {}
+  });
+  assert!(unknown[0].starts_with("unknown word `colour`; it takes `name`, "));
   assert_eq!(
     wrong(parse_quote! {
       struct A {
@@ -135,5 +140,79 @@ fn the_word_of_a_variant() {
     ("Already_Snake", "already_snake"),
   ] {
     assert_eq!(super::choice::snake_case(name), word);
+  }
+}
+
+#[test]
+fn cases_and_functions() {
+  assert_eq!(
+    wrong(parse_quote! {
+      #[attrix(rename_all = "camelcase")]
+      struct A {}
+    }),
+    ["there is no case `camelcase`, did you mean `camelCase`?"]
+  );
+  assert_eq!(
+    wrong(parse_quote! {
+      #[attrix(rename_all = "kebab-case")]
+      struct A {}
+    }),
+    [
+      "there is no case `kebab-case`; there are `lowercase`, `UPPERCASE`, `snake_case`, \
+       `SCREAMING_SNAKE_CASE`, `camelCase`, `PascalCase`"
+    ]
+  );
+  assert_eq!(
+    wrong(parse_quote! {
+      struct A {
+        #[attrix(skip, name = b)]
+        a: u8,
+        #[attrix(map(fn = f))]
+        b: u8,
+        #[attrix(try_map(type = u8))]
+        c: u8,
+        #[attrix(with = f, map(type = u8, fn = f))]
+        d: u8,
+        #[attrix(with(type = u8))]
+        e: u8,
+      }
+    }),
+    [
+      "`name` is for a word, and `skip` leaves none",
+      "`map` needs `type`",
+      "`try_map` needs `fn`",
+      "one of `map`, `try_map` and `with` makes the value",
+      "unknown word `type`; it takes `fn`, `write`",
+    ]
+  );
+  assert_eq!(
+    wrong(parse_quote! {
+      #[attrix(eq = f)]
+      struct A { #[attrix(main)] a: u8 }
+    }),
+    ["`= value` is read by the function of `eq`, and sets no field"]
+  );
+  assert_eq!(
+    wrong(parse_quote! {
+      #[attrix(default)]
+      enum A { B }
+    }),
+    ["`default` of an enum stands on one of its variants"]
+  );
+}
+
+#[test]
+fn the_cases() {
+  use super::case::Case;
+  for (case, field, variant) in [
+    (Case::Lower, "max_len", "maxlen"),
+    (Case::Upper, "MAX_LEN", "MAXLEN"),
+    (Case::Snake, "max_len", "max_len"),
+    (Case::ScreamingSnake, "MAX_LEN", "MAX_LEN"),
+    (Case::Camel, "maxLen", "maxLen"),
+    (Case::Pascal, "MaxLen", "MaxLen"),
+  ] {
+    assert_eq!(case.of_field("max_len"), field);
+    assert_eq!(case.of_variant("max_len"), variant);
   }
 }

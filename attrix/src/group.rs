@@ -25,9 +25,13 @@ pub fn read(
   own: impl FnOnce(usize, Word<'_>, &mut Cx),
   group: impl FnOnce(usize, Word<'_>, &mut Cx),
 ) {
-  match table.step(word.name, Some(cx.context())) {
+  let step = match word.ident {
+    Some(_) => table.rest().map(|(step, _)| step),
+    None => table.step(word.name, Some(cx.context())),
+  };
+  match step {
     Some(Step::Own(index)) => {
-      let entry = &table.own[index];
+      let entry = table.own.get(index).unwrap_or_else(|| &table.rest[0]);
       (word.joins, word.same) = (entry.joins, entry.same);
       own(index, word, cx);
     }
@@ -53,6 +57,9 @@ pub fn state(
     if name.is_none_or(|name| name == entry.name) {
       state = state.first(own(i));
     }
+  }
+  if name.is_none() && !table.rest.is_empty() {
+    state = state.first(own(table.own.len()));
   }
   for (i, flat) in table.groups.iter().enumerate() {
     let inner = name.map(|name| flat.inner(name));
@@ -88,6 +95,19 @@ pub fn finish_group<G: Words>(
   cx.through(group, |cx| G::words_finish(draft, cx))
 }
 
+/// The same for a group that is `default` if the user writes none of its words.
+pub fn finish_group_or<G: Words>(
+  group: &'static Group,
+  draft: G::Draft,
+  cx: &mut Cx,
+  default: impl FnOnce() -> G,
+) -> Option<G> {
+  match G::words_state(&draft, None) {
+    State::No if group.fix.is_empty() => Some(default()),
+    _ => finish_group(group, draft, cx),
+  }
+}
+
 fn fix<G: Words>(
   group: &'static Group,
   draft: &mut G::Draft,
@@ -112,6 +132,7 @@ fn fix<G: Words>(
       }
       let word = Word {
         name,
+        ident: None,
         written: name,
         state: State::Fixed,
         form,

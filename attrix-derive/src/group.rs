@@ -6,8 +6,7 @@ use syn::{GenericParam, TypeParamBound};
 
 use crate::{
   input::Without,
-  model::{Body, Container, Own, mixed},
-  own_self,
+  model::{Body, Container, Rest, mixed},
 };
 
 pub fn expand(of: &Container, body: &Body) -> TokenStream {
@@ -19,26 +18,30 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
     .flat
     .iter()
     .map(|(ident, flat)| (ident.clone(), of.words(&flat.ty)));
-  // Of a variant: its fields need not use each parameter of the enum.
-  let of_variant = of.variant_of.as_ref().map(|_| {
-    let (name, (_, args, _)) = (&of.ident, of.generics.split_for_impl());
-    let ty = quote!(::core::marker::PhantomData<fn() -> #name #args>);
-    (format_ident!("__attrix_of"), ty)
-  });
+  let rest = body.rest.iter();
+  let rest = rest.map(|rest| (rest.ident.clone(), of.value(&rest.ty)));
   let fields = own
     .chain(flat)
+    .chain(rest)
     .map(|(ident, ty)| (ident, quote!(#ty::Draft)));
-  let fields: Vec<_> = fields.chain(of_variant).collect();
-  let defaults: Vec<_> = body
+  let fields: Vec<_> = fields.collect();
+  let fns: Vec<_> = body
     .own
     .iter()
-    .filter_map(|(ident, own)| made(of, ident, own))
+    .flat_map(|(ident, own)| of.word_fns(ident, own))
+    .chain(
+      body
+        .skipped
+        .iter()
+        .filter_map(|(ident, field)| of.skipped_fn(ident, field)),
+    )
+    .chain(of.own_fns())
     .collect();
-  let (draft, words) = (draft(of, &fields, &defaults), words(of, body));
+  let (draft, words) = (draft(of, &fields, &fns), words(of, body));
   let (short, main) = short(of, body);
   let (value, ways_in, check) = (value(of, &short, &main, true), ways_in(of), check(of));
   quote_spanned! {Span::mixed_site()=>
-    #[allow(unused_variables, unreachable_pub, clippy::needless_update)]
+    #[allow(unused_variables, unreachable_pub, single_use_lifetimes, clippy::needless_update)]
     const _: () = {
       #draft
       #words
@@ -53,30 +56,22 @@ pub fn draft_name() -> Ident {
   Ident::new("__AttrixDraft", Span::mixed_site())
 }
 
-/// The function that gives a default. In one of its own, no name of the written code is there for
-/// the expression.
-fn made(of: &Container, ident: &Ident, own: &Own) -> Option<TokenStream> {
-  let Some(Without::Value(value)) = &own.default else {
-    return None;
-  };
-  let ty = &own.ty;
-  // A path in quotes was no token of the input.
-  let value = own_self::in_tokens(value.clone(), &of.own_self);
-  Some(quote!(fn #ident() -> #ty { #value }))
-}
-
 /// The drafts of all fields. Its impls are written out, since a derive asks for them of each
 /// parameter.
-pub fn draft(
-  of: &Container,
-  fields: &[(Ident, TokenStream)],
-  defaults: &[TokenStream],
-) -> TokenStream {
+pub fn draft(of: &Container, fields: &[(Ident, TokenStream)], fns: &[TokenStream]) -> TokenStream {
   let (draft, (generics, args, bounds)) = (draft_name(), of.generics.split_for_impl());
-  let names: Vec<_> = fields.iter().map(|(name, _)| name).collect();
-  let types = fields.iter().map(|(_, ty)| ty);
-  let defaults =
-    (!defaults.is_empty()).then(|| quote!(impl #generics #draft #args #bounds { #(#defaults)* }));
+  // A parameter may be in no word: in a field that is skipped, or made by a function.
+  let name = &of.ident;
+  let uses = (!of.generics.params.is_empty()).then(|| {
+    (
+      format_ident!("__attrix_of"),
+      quote!(::core::marker::PhantomData<fn() -> #name #args>),
+    )
+  });
+  let fields = || fields.iter().chain(&uses);
+  let names: Vec<_> = fields().map(|(name, _)| name).collect();
+  let types = fields().map(|(_, ty)| ty);
+  let fns = (!fns.is_empty()).then(|| quote!(impl #generics #draft #args #bounds { #(#fns)* }));
   quote! {
     #[doc(hidden)]
     pub struct #draft #generics #bounds { #(#names: #types,)* }
@@ -95,7 +90,7 @@ pub fn draft(
       }
     }
 
-    #defaults
+    #fns
   }
 }
 
@@ -124,15 +119,19 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let table = of.table(
     body.own.iter().map(|(_, own)| own),
     body.flat.iter().map(|(_, flat)| flat),
+    body.rest.as_ref(),
     false,
   );
   // At the type's name, where a text of the check then stands.
   let checked = quote_spanned!(mixed(ident.span())=> <Self as #krate::Words>::RAW.checked());
-  let required = own().filter(|(_, own, _)| own.default.is_none());
+  let required = own().filter(|(_, own, _)| own.default.is_none() && of.default.is_none());
   let required = required.map(|(_, _, ty)| quote!(#ty::REQUIRED));
   let required = required.chain(flat().map(|(_, flat, _)| of.requires(flat)));
   let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
   let inner = inner.chain(flat().map(|(_, _, ty)| quote!(#ty::INNER)));
+  // It has the index behind the last word.
+  let rest = || body.rest.iter().map(|rest| (rest, of.value(&rest.ty)));
+  let inner = inner.chain(rest().map(|(_, ty)| quote!(#ty::TABLES)));
 
   let more = of
     .variant_of
@@ -140,38 +139,79 @@ fn words(of: &Container, body: &Body) -> TokenStream {
     .map(|_| quote!(__attrix_of: ::core::marker::PhantomData,));
 
   let nothing = quote!({});
-  let read_own = own().map(|(ident, _, ty)| quote!(#ty::value_read(&mut draft.#ident, word, cx)));
-  let read_own = by_index(read_own, &nothing);
+  let read_own = own().map(|(ident, own, _)| of.read_word(ident, own));
+  let read_rest = body.rest.iter().map(|rest| {
+    let (ident, ty) = (&rest.ident, of.rest(&rest.ty));
+    quote!(#ty::rest_read(&mut draft.#ident, word, cx))
+  });
+  let read_own = by_index(read_own.chain(read_rest), &nothing);
   let read_flat = flat().map(|(ident, _, ty)| quote!(#ty::words_read(&mut draft.#ident, word, cx)));
   let read_flat = by_index(read_flat, &nothing);
   let no = quote!(#p::State::No);
   let state_own = own().map(|(ident, _, ty)| quote!(#ty::value_state(&draft.#ident)));
-  let state_own = by_index(state_own, &no);
+  let state_rest = rest().map(|(Rest { ident, .. }, ty)| quote!(#ty::value_state(&draft.#ident)));
+  let state_own = by_index(state_own.chain(state_rest), &no);
   let state_flat = flat().map(|(ident, _, ty)| quote!(#ty::words_state(&draft.#ident, name)));
   let state_flat = by_index(state_flat, &no);
-  let finish_own = own().map(|(ident, own, ty)| finish(of, ident, own, &ty));
+  let finish_own = own().map(|(ident, own, _)| of.finish_word(ident, own));
   let finish_flat = flat().enumerate().map(|(i, (ident, flat, _))| {
-    let ty = &flat.ty;
-    quote!(#p::finish_group::<#ty>(&<Self as #krate::Words>::TABLE.groups[#i], draft.#ident, cx))
+    let (ty, group) = (&flat.ty, quote!(&<Self as #krate::Words>::TABLE.groups[#i]));
+    match of.without(ident, ty, None) {
+      Some(default) => quote!(#p::finish_group_or::<#ty>(#group, draft.#ident, cx, || #default)),
+      None => quote!(#p::finish_group::<#ty>(#group, draft.#ident, cx)),
+    }
   });
   let names: Vec<_> = own()
     .map(|(ident, ..)| ident)
     .chain(flat().map(|(ident, ..)| ident))
+    .chain(body.rest.iter().map(|rest| &rest.ident))
     .collect();
   let locals: Vec<_> = (0..names.len())
     .map(|i| format_ident!("field_{i}"))
     .collect();
-  let finished = finish_own.chain(finish_flat);
-  let write_own = own().enumerate().map(|(i, (ident, own, _))| {
-    let default = default(of, ident, own).map_or_else(
-      || quote!(::core::option::Option::None),
-      |value| quote!(::core::option::Option::Some(&#value)),
-    );
-    quote!(#p::write_word(&<Self as #krate::Words>::TABLE.own[#i], &self.#ident, #default, out, cx);)
+  let finish_rest = rest().map(|(rest, value)| {
+    let (ident, ty, name) = (&rest.ident, &rest.ty, &rest.name.text);
+    match of.without(ident, ty, None) {
+      Some(default) => quote!(#p::finish_or::<#ty>(draft.#ident, #name, cx, || #default)),
+      None => quote!(#value::value_finish(draft.#ident, #name, cx)),
+    }
   });
-  let write_flat = flat().enumerate().map(
-    |(i, (ident, ..))| quote!(#p::write_flat(&<Self as #krate::Words>::TABLE.groups[#i], &self.#ident, out, cx);),
-  );
+  let finished = finish_own.chain(finish_flat).chain(finish_rest);
+  let skipped = body.skipped.iter().map(|(ident, field)| {
+    let value = of.without(ident, &field.ty, field.default.as_ref());
+    let value = value.or_else(|| of.without(ident, &field.ty, Some(&Without::Own)));
+    quote!(#ident: #value,)
+  });
+  let whole = of.whole();
+  let write_own = own().enumerate().map(|(i, (ident, own, _))| {
+    let entry = quote!(&<Self as #krate::Words>::TABLE.own[#i]);
+    let Some(value) = of.to_write(ident, own, &quote!(&self.#ident)) else {
+      return quote!(#p::write_none(#entry, out, cx););
+    };
+    let field = own.map.as_ref().map_or(&own.ty, |(ty, _)| ty);
+    let default = of.without(ident, field, own.default.as_ref());
+    let default = default.and_then(|default| of.to_write(ident, own, &quote!(&#default)));
+    let default = default.map_or_else(
+      || quote!(::core::option::Option::None),
+      |value| quote!(::core::option::Option::Some(#value)),
+    );
+    quote!(#p::write_word(#entry, #value, #default, out, cx);)
+  });
+  let write_flat = flat().enumerate().map(|(i, (ident, ..))| {
+    let group = quote!(&<Self as #krate::Words>::TABLE.groups[#i]);
+    match whole {
+      Some(_) => quote!(#p::write_flat_or(#group, &self.#ident, &whole.#ident, out, cx);),
+      None => quote!(#p::write_flat(#group, &self.#ident, out, cx);),
+    }
+  });
+  let write_rest = body.rest.iter().map(|Rest { ident, .. }| {
+    let default = match whole {
+      Some(_) => quote!(::core::option::Option::Some(&whole.#ident)),
+      None => quote!(::core::option::Option::None),
+    };
+    let entry = quote!(&<Self as #krate::Words>::TABLE.rest[0]);
+    quote!(#p::write_rest(#entry, &self.#ident, #default, out, cx);)
+  });
   quote! {
     #[automatically_derived]
     impl #generics #krate::Words for #ident #args #bounds {
@@ -198,35 +238,18 @@ fn words(of: &Container, body: &Body) -> TokenStream {
       fn words_finish(draft: <Self as #krate::Words>::Draft, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
         let state = |name: &str| Self::words_state(&draft, ::core::option::Option::Some(name));
         #p::rules(&<Self as #krate::Words>::TABLE, state, cx);
+        #whole
         #(let #locals = #finished;)*
-        ::core::option::Option::Some(Self { #(#names: #locals?,)* #more })
+        ::core::option::Option::Some(Self { #(#names: #locals?,)* #(#skipped)* #more })
       }
 
       fn words_write(&self, out: &mut #p::Writer, cx: &mut #krate::Cx) {
+        #whole
         #(#write_own)*
         #(#write_flat)*
+        #(#write_rest)*
       }
     }
-  }
-}
-
-/// The value that a word has if it is not written.
-fn default(of: &Container, ident: &Ident, own: &Own) -> Option<TokenStream> {
-  let ty = &own.ty;
-  Some(match own.default.as_ref()? {
-    Without::Own => quote!(<#ty as ::core::default::Default>::default()),
-    Without::Value(_) => {
-      let krate = &of.krate;
-      quote!(<<Self as #krate::Words>::Draft>::#ident())
-    }
-  })
-}
-
-fn finish(of: &Container, ident: &Ident, own: &Own, value: &TokenStream) -> TokenStream {
-  let (p, ty, name) = (of.hidden(), &own.ty, &own.name.text);
-  match default(of, ident, own) {
-    Some(default) => quote!(#p::finish_or::<#ty>(draft.#ident, #name, cx, || #default)),
-    None => quote!(#value::value_finish(draft.#ident, #name, cx)),
   }
 }
 
@@ -242,7 +265,7 @@ fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
       let own = body
         .own
         .iter()
-        .filter(|(other, own)| other != ident && own.default.is_none());
+        .filter(|(other, own)| other != ident && own.default.is_none() && of.default.is_none());
       let own = own
         .map(|(_, own)| of.value(&own.ty))
         .map(|ty| quote!(#ty::REQUIRED));
@@ -267,17 +290,39 @@ fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
 pub fn value(of: &Container, short: &TokenStream, name: &TokenStream, joins: bool) -> TokenStream {
   let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
   let (generics, args, bounds) = of.generics.split_for_impl();
+  let draft = quote!(<Self as #krate::Words>::Draft);
+  let (draft, more, by, finish, write) = match of.short() {
+    Some((alone, eq)) => {
+      let alone_form = of.alone.as_ref().map(|_| quote!(.or(#p::Forms::ALONE)));
+      let eq_form = of.eq.as_ref().map(|_| quote!(.or(#p::Forms::EQ)));
+      (
+        quote!(#p::Short<#draft, Self>),
+        quote!(#alone_form #eq_form),
+        quote!(draft.read(word, <Self as #krate::Value>::MAIN, cx, #alone, #eq)),
+        quote!(draft.finish(name, cx)),
+        quote!(#p::write_short(name, self, #alone, #eq, out, cx)),
+      )
+    }
+    None => (
+      quote!(#p::Nested<#draft>),
+      TokenStream::new(),
+      quote!(draft.read::<Self>(word, <Self as #krate::Value>::MAIN, cx)),
+      quote!(draft.finish::<Self>(name, cx)),
+      quote!(#p::write_nested(name, self, out, cx)),
+    ),
+  };
   quote! {
     #[automatically_derived]
     impl #generics #krate::Value for #ident #args #bounds {
-      const FORMS: #p::Forms = #p::Forms::of_group(<Self as #krate::Words>::REQUIRED, #short);
+      const FORMS: #p::Forms = #p::Forms::of_group(<Self as #krate::Words>::REQUIRED, #short) #more;
       const MAIN: ::core::option::Option<&'static str> = #name;
+      const INSIDE: ::core::option::Option<#p::OtherTable> = ::core::option::Option::Some(#p::table_of::<Self>);
       const JOINS: bool = #joins;
       const TABLES: () = { let _ = &<Self as #krate::Words>::TABLE; };
-      type Draft = #p::Nested<<Self as #krate::Words>::Draft>;
+      type Draft = #draft;
 
       fn value_read(draft: &mut <Self as #krate::Value>::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
-        draft.read::<Self>(word, <Self as #krate::Value>::MAIN, cx)
+        #by
       }
 
       fn value_state(draft: &<Self as #krate::Value>::Draft) -> #p::State {
@@ -289,11 +334,11 @@ pub fn value(of: &Container, short: &TokenStream, name: &TokenStream, joins: boo
         name: &'static str,
         cx: &mut #krate::Cx,
       ) -> ::core::option::Option<Self> {
-        draft.finish::<Self>(name, cx)
+        #finish
       }
 
       fn value_write(&self, name: &'static str, out: &mut #p::Writer, cx: &mut #krate::Cx) {
-        #p::write_nested(name, self, out, cx)
+        #write
       }
     }
   }

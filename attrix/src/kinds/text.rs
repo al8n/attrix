@@ -9,7 +9,7 @@ use crate::kind;
 /// A string literal, as text.
 ///
 /// For a word whose value is text by nature, such as a name or a message. Say so in the word's
-/// docs, since in quotes any other word takes a path.
+/// docs, since in quotes any other word takes a path. A `String` reads the same and has no span.
 #[derive(Clone)]
 pub struct Text(LitStr);
 
@@ -50,11 +50,15 @@ impl syn::parse::Parse for Text {
 
 kind!(Text, |input| input.parse(), |text| text.to_token_stream());
 
-/// `"copy"const` is one literal to the compiler, with a suffix.
 pub(crate) fn whole(lit: LitStr) -> syn::Result<LitStr> {
-  if lit.suffix().is_empty() {
-    return Ok(lit);
+  no_suffix(lit.suffix(), lit.span()).map(|()| lit)
+}
+
+/// `"copy"const` is one literal to the compiler, with a suffix.
+pub(crate) fn no_suffix(suffix: &str, at: Span) -> syn::Result<()> {
+  if suffix.is_empty() {
+    return Ok(());
   }
-  let text = format!("a comma is missing before `{}`", lit.suffix());
-  Err(syn::Error::new(lit.span(), text))
+  let text = format!("a comma is missing before `{suffix}`");
+  Err(syn::Error::new(at, text))
 }

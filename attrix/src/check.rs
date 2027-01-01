@@ -1,5 +1,6 @@
 //! The check of a table, in a constant: what it refuses does not compile.
 
+use crate::alike::how_far;
 use crate::table::{Entry, Feature, Forms, Group, Link, Table};
 
 /// The most words that a table may have, those of its groups and all earlier names included.
@@ -169,6 +170,21 @@ impl All {
     false
   }
 
+  /// The word, not counting earlier names, that is most like `name`.
+  const fn near(&self, name: &str) -> Option<&'static str> {
+    let (mut near, mut least, mut i) = (None, usize::MAX, 0);
+    while i < self.len {
+      let word = &self.names[i];
+      if let (Some(far), None) = (how_far(name, word.name), word.now) {
+        if far < least {
+          (near, least) = (Some(word.name), far);
+        }
+      }
+      i += 1;
+    }
+    near
+  }
+
   #[track_caller]
   const fn add(&mut self, table: &Table, new: Name) {
     let mut i = 0;
@@ -232,6 +248,13 @@ impl Text {
 
   const fn tick(self, name: &str) -> Self {
     self.push("`").push(name).push("`")
+  }
+
+  const fn did_you_mean(self, near: Option<&str>) -> Self {
+    match near {
+      Some(near) => self.push("; did you mean ").tick(near).push("?"),
+      None => self,
+    }
   }
 
   const fn group(self, group: &Group) -> Self {
@@ -381,6 +404,7 @@ const fn check_lists(table: &Table, group: &Group, inner: &All) {
         .push(", which the group ")
         .group(group)
         .push(" does not have")
+        .did_you_mean(inner.near(name))
         .panic();
     }
     if let Some(context) = group.context {
@@ -609,6 +633,7 @@ const fn add_rules(all: &mut All, table: &Table) {
         .push(" has a rule of the word ")
         .tick(rule.word)
         .push(", which is no word of it")
+        .did_you_mean(all.near(rule.word))
         .panic();
     }
     let mut j = 0;
@@ -624,6 +649,7 @@ const fn add_rules(all: &mut All, table: &Table) {
           .push(" names ")
           .tick(other)
           .push(", which is no word of it")
+          .did_you_mean(all.near(other))
           .panic();
       }
       let word = Side {
@@ -664,14 +690,39 @@ const fn collect(table: &Table) -> All {
     i += 1;
   }
   add_rules(&mut all, table);
+  let rests = rests(table);
+  if rests > 1 {
+    Text::new()
+      .tick(table.of)
+      .push(" has two fields with `rest`, its groups counted in")
+      .panic();
+  }
+  if rests > 0 && table.choice {
+    Text::new()
+      .tick(table.of)
+      .push(" is an enum, and none of its groups may have a field with `rest`")
+      .panic();
+  }
   if let Some(key) = table.key {
     if !all.word(key) {
       let text = Text::new().tick(table.of).push(": `key` names ").tick(key);
-      text.push(", which is no word of it").panic();
+      text
+        .push(", which is no word of it")
+        .did_you_mean(all.near(key))
+        .panic();
     }
   }
   if !table.contexts.is_empty() {
     check_contexts(table, &all);
+  }
+  all
+}
+
+const fn rests(table: &Table) -> usize {
+  let (mut all, mut i) = (table.rest.len(), 0);
+  while i < table.groups.len() {
+    all += rests(table.groups[i].table);
+    i += 1;
   }
   all
 }

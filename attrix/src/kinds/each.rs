@@ -6,7 +6,7 @@ use crate::{
   place::State,
   read::{Form, Value, Word, Words},
   reader,
-  table::Forms,
+  table::{Forms, OtherTable},
   write::{self, Writer},
 };
 
@@ -31,7 +31,8 @@ impl<G> Default for Each<G> {
 /// The entries that are read.
 #[derive(Clone)]
 pub struct Entries<D> {
-  all: Vec<D>,
+  /// Each with its key as the user wrote it.
+  all: Vec<(D, Option<String>)>,
   /// The one that another entry without a key joins.
   open: Option<usize>,
   same: bool,
@@ -47,12 +48,16 @@ impl<D> Default for Entries<D> {
   }
 }
 
-fn has_key<G: Words + Value>(word: &Word<'_>) -> bool {
-  G::TABLE.key.is_some_and(|key| match word.form {
-    Form::Alone => false,
-    Form::Eq(_) => G::MAIN == Some(key),
-    Form::Paren(input) => reader::has_word(input, key),
-  })
+/// The key of an entry as the user wrote it.
+fn key_in<G: Words + Value>(word: &Word<'_>) -> Option<String> {
+  let key = G::TABLE.key?;
+  match word.form {
+    Form::Eq(input) if G::MAIN == Some(key) => {
+      Some(format!("{key} = {}", reader::to_comma(&input.fork())))
+    }
+    Form::Paren(input) => reader::written(input, key),
+    _ => None,
+  }
 }
 
 /// The key that an entry shares with an earlier one.
@@ -66,19 +71,21 @@ impl<G: Words + Value> Value for Each<G> {
   const REPEATS: bool = true;
   const TABLES: () = G::TABLES;
   const JOINS: bool = G::JOINS;
+  const INSIDE: Option<OtherTable> = G::INSIDE;
   type Draft = Entries<<G as Value>::Draft>;
 
   fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
     draft.same = word.same;
-    if word.joins && !has_key::<G>(&word) {
+    let key = key_in::<G>(&word);
+    if word.joins && key.is_none() {
       if let Some(open) = draft.open {
-        return G::value_read(&mut draft.all[open], word, cx);
+        return G::value_read(&mut draft.all[open].0, word, cx);
       }
       draft.open = Some(draft.all.len());
     }
     let mut one = <G as Value>::Draft::default();
     G::value_read(&mut one, word, cx);
-    draft.all.push(one);
+    draft.all.push((one, key));
   }
 
   fn value_nth(draft: &Self::Draft) -> u16 {
@@ -89,18 +96,19 @@ impl<G: Words + Value> Value for Each<G> {
     draft
       .all
       .iter()
-      .map(G::value_state)
+      .map(|(one, _)| G::value_state(one))
       .fold(State::No, State::first)
   }
 
   fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
     let (mut all, mut keys, same) = (Vec::new(), Vec::new(), draft.same);
-    for one in draft.all {
+    for (one, key) in draft.all {
       let state = G::value_state(&one);
       let Some(value) = G::value_finish(one, name, cx) else {
         continue;
       };
-      keys.push(write::key(&value, cx));
+      // Without a function that writes it, two are the same that the user wrote in the same way.
+      keys.push(write::key(&value, cx).or(key));
       if let Some(word) = same_key(&keys, all.len()).filter(|_| !same).cloned() {
         let place = state.at().cloned().unwrap_or_else(|| cx.here());
         cx.fault(&place, Part::Value, Kind::Twice { word });

@@ -4,6 +4,7 @@ use crate::{
   choice,
   cx::Cx,
   fault::{Kind, Part},
+  group::table_of,
   near,
   place::{Place, State},
   read::{Form, Word, Words},
@@ -65,7 +66,7 @@ impl<T> Slot<T> {
   }
 }
 
-fn twice(word: &Word<'_>, first: &State, cx: &mut Cx) {
+pub(crate) fn twice(word: &Word<'_>, first: &State, cx: &mut Cx) {
   let (place, word) = (word.place(cx), word.written.to_owned());
   cx.fault_twice(&place, first.at(), Kind::Twice { word });
 }
@@ -111,7 +112,7 @@ impl<D: Default + Clone> Nested<D> {
     let draft = &mut self.draft;
     match (word.form, main) {
       (Form::Paren(input), _) => {
-        reader::words(&G::TABLE, input, cx, &mut |word, cx| {
+        reader::words(table_of::<G>(), input, cx, &mut |word, cx| {
           G::words_read(draft, word, cx)
         });
       }
@@ -142,11 +143,18 @@ impl<D: Default + Clone> Nested<D> {
     if self.is_wrong {
       return None;
     }
-    let place = self.state.at().cloned().unwrap_or_else(|| cx.here());
-    cx.open(&self.written, place);
-    cx.also(self.joined);
+    let here = cx.here();
+    // What is finished as soon as it is read still stands in its own parentheses.
+    let is_inside = self.state.at() == Some(&here);
+    if !is_inside {
+      let place = self.state.at().cloned().unwrap_or(here);
+      cx.open(&self.written, place);
+      cx.also(self.joined);
+    }
     let value = cx.inside(&G::TABLE, |cx| G::words_finish(self.draft, cx));
-    cx.close();
+    if !is_inside {
+      cx.close();
+    }
     value
   }
 }

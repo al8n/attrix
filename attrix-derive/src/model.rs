@@ -3,12 +3,14 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 use syn::{
-  Attribute, DeriveInput, Field, Fields, Generics, LitStr, Type, Visibility,
+  Attribute, Data, DeriveInput, Field, Fields, Generics, LitStr, Type, Visibility,
   parse::{Parse, ParseStream},
+  parse_quote,
 };
 
 use crate::{
-  input::{self, Name, Rule, Without},
+  case::Case,
+  input::{self, Map, Name, Rule, Without},
   own_self,
 };
 
@@ -25,6 +27,13 @@ pub struct Container {
   pub contexts: Vec<(Name, String)>,
   pub elsewhere: Vec<(Type, String)>,
   pub key: Option<Name>,
+  pub rename_all: Option<Case>,
+  /// What the words have that are not written, as a value of the type.
+  pub default: Option<Without>,
+  /// What the word alone means.
+  pub alone: Option<Without>,
+  /// Reads `word = ..`.
+  pub eq: Option<TokenStream>,
   pub library: Option<String>,
   pub krate: TokenStream,
 }
@@ -33,16 +42,26 @@ impl Container {
   pub fn read(input: &DeriveInput) -> syn::Result<Self> {
     let (mut names, mut contexts, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
     let (mut key, mut library, mut krate) = (None, None, None);
+    let (mut rename_all, mut default, mut alone, mut eq) = (None, None, None, None);
+    let data = &input.data;
     each(&input.attrs, |word, input| match word.text.as_str() {
       "name" => input::list(input, &mut names, Name::parse),
       "contexts" => input::list(input, &mut contexts, input::context),
       "elsewhere" => input::list(input, &mut elsewhere, input::other),
       "key" => input::once(&mut key, word, input::value(input, Name::parse)?),
+      "rename_all" => input::once(&mut rename_all, word, input::value(input, Case::parse)?),
+      "default" if matches!(data, Data::Enum(_)) => {
+        let text = "`default` of an enum stands on one of its variants";
+        Err(syn::Error::new(word.span, text))
+      }
+      "default" => input::once(&mut default, word, input::default(input)?),
+      "alone" => input::once(&mut alone, word, input::given(input)?),
+      "eq" => input::once(&mut eq, word, input::value(input, input::function)?),
       "of" => input::once(&mut library, word, input::value(input, input::text)?),
       "crate" => input::once(&mut krate, word, input::value(input, input::path)?),
       _ => Err(input::unknown(
         word,
-        "`name`, `contexts`, `elsewhere`, `key`, `of`, `crate`",
+        "`name`, `contexts`, `elsewhere`, `key`, `rename_all`, `default`, `alone`, `eq`, `of`, `crate`",
       )),
     })?;
     Ok(Self {
@@ -55,6 +74,10 @@ impl Container {
       contexts,
       elsewhere,
       key,
+      rename_all,
+      default,
+      alone,
+      eq,
       library,
       krate: krate.map_or_else(|| quote!(::attrix), ToTokens::into_token_stream),
     })
@@ -74,6 +97,10 @@ impl Container {
       contexts: Vec::new(),
       elsewhere: Vec::new(),
       key: None,
+      rename_all: None,
+      default: None,
+      alone: None,
+      eq: None,
       library: self
         .library
         .clone()
@@ -86,7 +113,10 @@ impl Container {
 /// A word.
 pub struct Own {
   pub name: Name,
+  /// The type that is read.
   pub ty: Type,
+  /// What makes the field of it, whose type is another one.
+  pub map: Option<(Type, Map)>,
   /// Each with what stands behind the word now.
   pub was: Vec<(Name, String)>,
   pub default: Option<Without>,
@@ -112,10 +142,26 @@ pub struct Flat {
   pub context: Option<Name>,
 }
 
+/// A field that no word fills.
+pub struct Skipped {
+  pub ty: Type,
+  pub default: Option<Without>,
+}
+
+/// The field that takes the words which no table knows.
+pub struct Rest {
+  pub ident: Ident,
+  pub name: Name,
+  pub ty: Type,
+  pub allow_same: bool,
+}
+
 /// The fields of a struct, each list in their order.
 pub struct Body {
+  pub skipped: Vec<(Ident, Skipped)>,
   pub own: Vec<(Ident, Own)>,
   pub flat: Vec<(Ident, Flat)>,
+  pub rest: Option<Rest>,
 }
 
 /// The words of `#[attrix(..)]` on a field.
@@ -133,6 +179,9 @@ pub struct Words {
   no_empty: Option<()>,
   allow_same: Option<()>,
   join: Option<()>,
+  skip: Option<()>,
+  rest: Option<()>,
+  map: Option<Map>,
   flatten: Option<()>,
   context: Option<Name>,
   hide: Vec<Name>,
@@ -163,6 +212,20 @@ impl Words {
         format!("`{}` {text}", word.text),
       ));
     }
+    if words.skip.is_some() {
+      let mut other = words.seen.iter();
+      if let Some(word) = other.find(|word| !matches!(&*word.text, "skip" | "default")) {
+        let text = format!("`{}` is for a word, and `skip` leaves none", word.text);
+        return Err(syn::Error::new(word.span, text));
+      }
+    }
+    if words.rest.is_some() {
+      let mut other = words.seen.iter();
+      if let Some(word) = other.find(|word| !matches!(&*word.text, "rest" | "allow_same")) {
+        let text = format!("`{}` is for a word, and `rest` takes many", word.text);
+        return Err(syn::Error::new(word.span, text));
+      }
+    }
     Ok(words)
   }
 
@@ -189,6 +252,17 @@ impl Words {
       "allow_same" => input::once(&mut self.allow_same, word, ()),
       "no_empty" => input::once(&mut self.no_empty, word, ()),
       "join" => input::once(&mut self.join, word, ()),
+      "skip" => input::once(&mut self.skip, word, ()),
+      "rest" => input::once(&mut self.rest, word, ()),
+      "map" | "try_map" | "with" => {
+        let map = input::map(word, input)?;
+        if self.map.is_some() {
+          let text = "one of `map`, `try_map` and `with` makes the value";
+          return Err(syn::Error::new(word.span, text));
+        }
+        self.map = Some(map);
+        Ok(())
+      }
       "flatten" => {
         input::once(&mut self.flatten, word, ())?;
         if !input::is_open(input) {
@@ -207,8 +281,8 @@ impl Words {
       _ => Err(input::unknown(
         word,
         "`name`, `was`, `default`, `main`, `needs`, `needs_one_of`, `not_with`, `only`, `feature`, `no_eq`, \
-         `no_alone`, `no_empty`, `join`, `allow_same`, `flatten`, \
-         `hide`, `rename`, `fix`",
+         `no_alone`, `no_empty`, `join`, `allow_same`, `skip`, `rest`, `map`, `try_map`, `with`, \
+         `flatten`, `hide`, `rename`, `fix`",
       )),
     }
   }
@@ -235,10 +309,20 @@ impl Words {
       &["main", "join", "needs", "needs_one_of", "not_with"],
       "`main`, `join` and the rules are for a field: one variant stands alone",
     )?;
+    refuse(
+      &["rest"],
+      "`rest` is for a field of a struct: a variant is known by its word",
+    )?;
     if !matches!(fields, Fields::Unnamed(_)) {
       refuse(
         &["flatten"],
         "`flatten` is for a variant that holds a group",
+      )?;
+    }
+    if !matches!(fields, Fields::Unnamed(_)) {
+      refuse(
+        &["map", "try_map", "with"],
+        "a function makes the value of a variant, and this one has none",
       )?;
     }
     if !matches!((&words.default, fields), (Some(Without::Own), Fields::Unit)) {
@@ -252,6 +336,14 @@ impl Words {
 
   pub fn is_flat(&self) -> bool {
     self.flatten.is_some()
+  }
+
+  pub fn is_skipped(&self) -> bool {
+    self.skip.is_some()
+  }
+
+  pub fn is_default(&self) -> bool {
+    self.default.is_some()
   }
 
   /// `of` is the type that the group is flattened into.
@@ -274,8 +366,17 @@ impl Words {
     }
   }
 
-  pub fn own(self, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
+  pub fn own(self, of: &Container, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
     let name = self.name.unwrap_or(name);
+    let (ty, map) = match self.map {
+      Some(map) => {
+        let p = of.hidden();
+        let from = map.from.clone();
+        let from = from.unwrap_or_else(|| parse_quote!(#p::With<#ty>));
+        (from, Some((ty, map)))
+      }
+      None => (ty, None),
+    };
     let was = self.was.into_iter().map(|(old, now)| {
       let rest = now.map(|now| behind(&name.text, &now)).transpose()?;
       Ok((old, rest.unwrap_or_default()))
@@ -284,6 +385,7 @@ impl Words {
       was: collect(was)?,
       name,
       ty,
+      map,
       default: self.default,
       main: self.main.is_some(),
       rules: self.rules,
@@ -311,18 +413,32 @@ fn behind(word: &str, form: &LitStr) -> syn::Result<String> {
   }
 }
 
+enum One {
+  Own(Box<Own>),
+  Flat(Flat),
+  Skipped(Skipped),
+  Rest(Rest),
+}
+
 impl Body {
-  /// `of` is the type that they belong to.
-  pub fn read(of: &Ident, fields: &Fields) -> syn::Result<Self> {
-    let (mut own, mut flat) = (Vec::new(), Vec::new());
+  /// `ident` is the type that they belong to.
+  pub fn read(of: &Container, ident: &Ident, fields: &Fields) -> syn::Result<Self> {
+    let (mut own, mut flat, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    let mut rest = None;
     if let Fields::Unnamed(fields) = fields {
       let text = "`Attrix` is for a struct with named fields";
       return Err(syn::Error::new_spanned(fields, text));
     }
-    for (ident, field) in collect(fields.iter().map(|field| Self::field(of, field)))? {
+    for (ident, field) in collect(fields.iter().map(|field| Self::field(of, ident, field)))? {
       match field {
-        Ok(word) => own.push((ident, word)),
-        Err(group) => flat.push((ident, group)),
+        One::Own(word) => own.push((ident, *word)),
+        One::Flat(group) => flat.push((ident, group)),
+        One::Skipped(field) => skipped.push((ident, field)),
+        One::Rest(second) if rest.is_some() => {
+          let text = "two fields are `rest`, and a word can only go to one";
+          return Err(syn::Error::new(second.name.span, text));
+        }
+        One::Rest(field) => rest = Some(field),
       }
     }
     let mut main = own.iter().filter(|(_, own): &&(_, Own)| own.main);
@@ -330,17 +446,42 @@ impl Body {
       let text = "two fields are `main`, and `= value` can only set one";
       return Err(syn::Error::new(second.name.span, text));
     }
-    Ok(Self { own, flat })
+    if let (Some(_), Some((_, main))) = (&of.eq, own.iter().find(|(_, own)| own.main)) {
+      let text = "`= value` is read by the function of `eq`, and sets no field";
+      return Err(syn::Error::new(main.name.span, text));
+    }
+    Ok(Self {
+      skipped,
+      own,
+      flat,
+      rest,
+    })
   }
 
-  fn field(of: &Ident, field: &Field) -> syn::Result<(Ident, Result<Own, Flat>)> {
+  fn field(of: &Container, itself: &Ident, field: &Field) -> syn::Result<(Ident, One)> {
     let words = Words::read(&field.attrs)?;
     let ident = field.ident.clone().expect("the fields have names");
-    let (name, ty) = (Name::of(&ident), field.ty.clone());
-    if words.flatten.is_none() {
-      return Ok((ident, Ok(words.own(name, ty, doc(&field.attrs))?)));
+    let (mut name, ty) = (Name::of(&ident), field.ty.clone());
+    if let Some(case) = of.rename_all {
+      name.text = case.of_field(&name.text);
     }
-    Ok((ident, Err(words.flat(of, name, ty)?)))
+    let one = if words.is_skipped() {
+      let default = words.default;
+      One::Skipped(Skipped { ty, default })
+    } else if words.rest.is_some() {
+      let (ident, allow_same) = (ident.clone(), words.allow_same.is_some());
+      One::Rest(Rest {
+        ident,
+        name,
+        ty,
+        allow_same,
+      })
+    } else if words.is_flat() {
+      One::Flat(words.flat(itself, name, ty)?)
+    } else {
+      One::Own(Box::new(words.own(of, name, ty, doc(&field.attrs))?))
+    };
+    Ok((ident, one))
   }
 }
 

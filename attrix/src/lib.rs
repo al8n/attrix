@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod alike;
 mod check;
 #[allow(missing_docs)]
 mod choice;
@@ -20,19 +21,26 @@ mod place;
 mod read;
 mod reader;
 #[allow(missing_docs)]
+mod short;
+#[allow(missing_docs)]
 mod table;
+#[allow(missing_docs)]
+mod through;
 mod write;
 
 #[cfg(doctest)]
 mod doctests;
 
+pub use alike::nearest;
 pub use attrix_derive::Attrix;
 pub use cx::Cx;
 pub use fault::{Fault, Kind, Part};
 pub use input::{check_fixes, read_attributes, read_group};
-pub use kinds::{Arg, Each, Flag, Func, Given, List, Switch, Text, bare_or_quoted};
+pub use kinds::{
+  Any, Arg, Each, Flag, Func, Given, Key, List, Named, Switch, Text, bare_or_quoted,
+};
 pub use place::Place;
-pub use read::{Value, Words};
+pub use read::{Rest, Value, Words};
 pub use syn;
 pub use write::write_group;
 
@@ -42,12 +50,15 @@ pub mod __private {
   pub use crate::{
     choice::{Choice, one_of, write_flat_variant, write_variant},
     draft::{Nested, Slot},
-    group::{finish_group, finish_or, read, rules, state, table_of},
+    group::{finish_group, finish_group_or, finish_or, read, rules, state, table_of},
     place::State,
     read::{Form, Word},
+    short::{Short, write_short},
     table::{Entry, Feature, Forms, Group, Link, OtherTable, Rule, Step, Table},
+    through::{Raw, With, finish_map, write_no_word, write_none},
     write::{
-      Writer, group as write_flat, nested as write_nested, value as write_value, word as write_word,
+      Writer, group as write_flat, group_or as write_flat_or, nested as write_nested,
+      rest as write_rest, value as write_value, word as write_word,
     },
   };
   pub use proc_macro2::{Span, TokenStream};

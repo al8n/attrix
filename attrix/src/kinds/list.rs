@@ -23,10 +23,10 @@ impl<T> Default for List<T> {
   }
 }
 
-/// The entries that are read, each with its written form.
+/// The entries that are read, each with its written form if it has one.
 #[derive(Clone)]
 pub struct Entries<T> {
-  list: Vec<(T, String)>,
+  list: Vec<(T, Option<String>)>,
   state: State,
   reads: u16,
   same: bool,
@@ -54,10 +54,11 @@ impl<T: Value> Entries<T> {
     };
     let text = cx
       .unheard(|cx| write::entry("", &value, cx))
-      .unwrap_or_default()
-      .to_string();
-    if !self.same && self.list.iter().any(|(_, old)| *old == text) {
-      cx.fault(&place, Part::Value, Kind::Twice { word: text.clone() });
+      .map(|tokens| tokens.to_string());
+    if let Some(word) = text.clone().filter(|_| !self.same) {
+      if self.list.iter().any(|(_, old)| *old == text) {
+        cx.fault(&place, Part::Value, Kind::Twice { word });
+      }
     }
     self.list.push((value, text));
   }
@@ -107,6 +108,6 @@ impl<T: Value> Value for List<T> {
   }
 
   fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx) {
-    write::list(name, &self.0, out, cx);
+    write::list(name, &self.0, false, out, cx);
   }
 }

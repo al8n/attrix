@@ -1,13 +1,13 @@
 //! The two traits that reading goes through.
 
-use syn::parse::ParseStream;
+use syn::{Ident, parse::ParseStream};
 
 use crate::{
   cx::Cx,
   fault::{Kind, Part},
   place::{Place, State},
   reader,
-  table::{Forms, Table},
+  table::{Forms, OtherTable, Table},
   write::Writer,
 };
 
@@ -27,6 +27,8 @@ pub enum Form<'a> {
 pub struct Word<'a> {
   /// The name in the table of the group that reads it.
   pub name: &'a str,
+  /// A name of the user's own, which no table has.
+  pub ident: Option<&'a Ident>,
   /// What the user wrote.
   pub written: &'a str,
   /// Not [`State::No`].
@@ -141,6 +143,9 @@ pub trait Value: Sized + Clone {
   /// Of a struct: the word that `= value` sets.
   #[doc(hidden)]
   const MAIN: Option<&'static str> = None;
+  /// The words of its parentheses, if it holds a group.
+  #[doc(hidden)]
+  const INSIDE: Option<OtherTable> = None;
   /// It holds words, so that several of it can be joined.
   #[doc(hidden)]
   const JOINS: bool = false;
@@ -165,4 +170,26 @@ pub trait Value: Sized + Clone {
   /// Writes the word in its shortest form, or nothing if that means the same.
   #[doc(hidden)]
   fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx);
+}
+
+/// What a field with `#[attrix(rest)]` may hold: [`Named`](crate::Named), or a map.
+///
+/// Its items are for the derive alone, and change in any release.
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` cannot hold words under names of the user's",
+  label = "this type takes no `rest`",
+  note = "`Named<V>` does, and so do `BTreeMap` and `HashMap` with names as their keys"
+)]
+pub trait Rest: Value {
+  /// The forms of one word of it.
+  #[doc(hidden)]
+  const ENTRY: Forms;
+  /// The words in the parentheses of one.
+  #[doc(hidden)]
+  const AROUND: Option<OtherTable>;
+  /// Reads one word, whose name is the user's.
+  #[doc(hidden)]
+  fn rest_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx);
+  #[doc(hidden)]
+  fn rest_write(&self, out: &mut Writer, cx: &mut Cx);
 }

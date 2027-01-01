@@ -29,6 +29,8 @@ struct Level {
   /// Of a word that stands several times and is read as one: the places of the others.
   also: Vec<Place>,
   next: u32,
+  /// The words that it may have, if it is one of words.
+  table: Option<&'static Table>,
   /// The groups of this level that are being read, the outermost first.
   views: Vec<&'static Group>,
   /// The word that makes an optional group be there.
@@ -37,7 +39,27 @@ struct Level {
 
 /// Collects the faults of what is read, and the places.
 ///
-/// One `Cx` may read the attributes of several items, in one context.
+/// One `Cx` may read the attributes of several items, in one context. The author's own errors go into
+/// it too, so that the user gets all of them together:
+///
+/// ```
+/// # use attrix::{Attrix, Cx, Flag, syn};
+/// #[derive(Attrix, Clone)]
+/// #[attrix(name = view)]
+/// struct View {
+///   skip: Flag,
+/// }
+///
+/// fn read(field: &syn::Field) -> syn::Result<View> {
+///   let mut cx = Cx::default();
+///   let at = syn::spanned::Spanned::span(field);
+///   let view = View::read_attributes(at, &field.attrs, &mut cx);
+///   if field.ident.is_none() {
+///     cx.add(syn::Error::new(at, "this field needs a name"));
+///   }
+///   cx.finish(view)
+/// }
+/// ```
 pub struct Cx {
   context: &'static str,
   contexts: &'static [(&'static str, &'static str)],
@@ -45,6 +67,8 @@ pub struct Cx {
   written: BTreeMap<Place, Written>,
   items: Vec<Span>,
   faults: Vec<Fault>,
+  /// Those of the macro's author.
+  errors: Vec<syn::Error>,
   /// Reads the fixed words of optional groups also where nobody wrote a word of the group.
   pub(crate) checks_fixes: bool,
 }
@@ -65,6 +89,7 @@ impl Cx {
       written: BTreeMap::new(),
       items: Vec::new(),
       faults: Vec::new(),
+      errors: Vec::new(),
       checks_fixes: false,
     }
   }
@@ -74,12 +99,23 @@ impl Cx {
     self.context
   }
 
-  /// All that is wrong so far.
+  /// Adds an error of the macro's author.
+  pub fn add(&mut self, error: syn::Error) {
+    self.errors.push(error);
+  }
+
+  /// The value, or `None` and the error is added.
+  pub fn check<T>(&mut self, result: syn::Result<T>) -> Option<T> {
+    result.map_err(|error| self.add(error)).ok()
+  }
+
+  /// All that is wrong so far with what was read. The author's own errors are not among them.
   pub fn faults(&self) -> &[Fault] {
     &self.faults
   }
 
-  /// All that is wrong so far, each at its token. `None` if nothing is.
+  /// All that is wrong so far, each at its token, and then the author's own errors. `None` if nothing
+  /// is wrong.
   pub fn error(&self) -> Option<syn::Error> {
     let errors = |fault: &Fault| {
       let span = fault
@@ -91,7 +127,8 @@ impl Cx {
       });
       std::iter::once(syn::Error::new(span, fault)).chain(first)
     };
-    let mut errors = self.faults.iter().flat_map(errors);
+    let faults = self.faults.iter().flat_map(errors);
+    let mut errors = faults.chain(self.errors.iter().cloned());
     let first = errors.next()?;
     Some(errors.fold(first, |mut all, error| {
       all.combine(error);
@@ -103,9 +140,9 @@ impl Cx {
   ///
   /// # Errors
   ///
-  /// All faults, as one error.
+  /// All faults and all errors that were added, as one error.
   pub fn finish<T>(mut self, value: Option<T>) -> syn::Result<T> {
-    if value.is_none() && self.faults.is_empty() {
+    if value.is_none() && self.faults.is_empty() && self.errors.is_empty() {
       let text = "there is no value, and no fault that says why".to_owned();
       let place = Place::new((self.items.len() as u32).saturating_sub(1), Vec::new());
       self.fault(&place, Part::Word, Kind::Mistake { text });
@@ -251,6 +288,13 @@ impl Cx {
     faults.into_iter().next()
   }
 
+  /// Whether it is so, and without a fault. Forgets the faults of it.
+  pub(crate) fn caught_in(&mut self, run: impl FnOnce(&mut Self) -> bool) -> bool {
+    let mut is_so = false;
+    let fault = self.caught(|cx| is_so = run(cx));
+    is_so && fault.is_none()
+  }
+
   /// Begins the next item.
   pub(crate) fn item(&mut self, span: Span) -> Place {
     self.items.push(span);
@@ -299,6 +343,7 @@ impl Cx {
       place,
       also: Vec::new(),
       next: 0,
+      table: None,
       views: Vec::new(),
       because: None,
     });
@@ -334,6 +379,19 @@ impl Cx {
       .levels
       .last_mut()
       .expect("a level is open while a group is read")
+  }
+
+  /// The words that the level may have.
+  pub(crate) fn takes(&mut self, table: &'static Table) {
+    self.level_mut().table = Some(table);
+  }
+
+  /// The words of the level around this one, and the word between the two.
+  pub(crate) fn above(&self) -> Option<(&'static Table, &str)> {
+    let [.., above, here] = &self.levels[..] else {
+      return None;
+    };
+    Some((above.table?, &here.word))
   }
 
   /// The place of the level.

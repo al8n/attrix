@@ -9,6 +9,8 @@ use syn::{
   token,
 };
 
+use crate::alike::nearest;
+
 /// The name of a word or of a context, with or without quotes.
 #[derive(Clone)]
 pub struct Name {
@@ -104,8 +106,13 @@ pub fn once<T>(slot: &mut Option<T>, word: &Name, value: T) -> syn::Result<()> {
   Ok(())
 }
 
+/// `takes` lists the words that there are, each between two backticks.
 pub fn unknown(word: &Name, takes: &str) -> syn::Error {
-  let text = format!("unknown word `{}`; it takes {takes}", word.text);
+  let names = takes.split('`').skip(1).step_by(2);
+  let text = match nearest(&word.text, names) {
+    Some(near) => format!("unknown word `{}`, did you mean `{near}`?", word.text),
+    None => format!("unknown word `{}`; it takes {takes}", word.text),
+  };
   syn::Error::new(word.span, text)
 }
 
@@ -258,6 +265,90 @@ pub fn default(input: ParseStream<'_>) -> syn::Result<Without> {
     }
   }
   Ok(Without::Value(quote::quote!(#expr)))
+}
+
+/// `= value`, which has to be there.
+pub fn given(input: ParseStream<'_>) -> syn::Result<Without> {
+  match input.peek(Token![=]) {
+    true => default(input),
+    false => Err(input.error("expected `= value`")),
+  }
+}
+
+/// A function: a path in quotes, or an expression.
+pub fn function(input: ParseStream<'_>) -> syn::Result<TokenStream> {
+  let expr: Expr = input.parse()?;
+  match &expr {
+    Expr::Lit(ExprLit {
+      attrs,
+      lit: Lit::Str(lit),
+    }) if attrs.is_empty() => {
+      let path = lit.parse::<syn::ExprPath>();
+      let path = path.map_err(|_| syn::Error::new(lit.span(), "a quoted function is a path"))?;
+      Ok(quote::quote!(#path))
+    }
+    _ => Ok(quote::quote!(#expr)),
+  }
+}
+
+/// What a function is given, and what it gives back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Through {
+  /// The value of another type, and the field.
+  Map,
+  /// The same, or an error.
+  TryMap,
+  /// The tokens, and the field or an error.
+  With,
+}
+
+/// `map(type = T, fn = f)`, `try_map(..)` or `with = f`.
+pub struct Map {
+  pub through: Through,
+  /// The type that is read. None for `with`.
+  pub from: Option<Type>,
+  pub read: TokenStream,
+  pub write: Option<TokenStream>,
+}
+
+pub fn map(word: &Name, input: ParseStream<'_>) -> syn::Result<Map> {
+  let through = match word.text.as_str() {
+    "map" => Through::Map,
+    "try_map" => Through::TryMap,
+    _ => Through::With,
+  };
+  if through == Through::With && input.peek(Token![=]) {
+    return Ok(Map {
+      through,
+      from: None,
+      read: value(input, function)?,
+      write: None,
+    });
+  }
+  let (mut from, mut read, mut write) = (None, None, None);
+  let content;
+  parenthesized!(content in input);
+  entries(&content, |word, input| match word.text.as_str() {
+    "type" if through != Through::With => once(&mut from, word, value(input, ty)?),
+    "fn" => once(&mut read, word, value(input, function)?),
+    "write" => once(&mut write, word, value(input, function)?),
+    _ if through == Through::With => Err(unknown(word, "`fn`, `write`")),
+    _ => Err(unknown(word, "`type`, `fn`, `write`")),
+  })?;
+  let missing = |what: &str| syn::Error::new(word.span, format!("`{}` needs `{what}`", word.text));
+  if through != Through::With && from.is_none() {
+    return Err(missing("type"));
+  }
+  Ok(Map {
+    through,
+    from,
+    read: read.ok_or_else(|| missing("fn"))?,
+    write,
+  })
+}
+
+fn ty(input: ParseStream<'_>) -> syn::Result<Type> {
+  bare_or_quoted(input, Type::parse)
 }
 
 /// Whether the parentheses of a word follow.

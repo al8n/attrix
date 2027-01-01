@@ -23,40 +23,55 @@ enum Shape {
 struct Choice {
   own: Vec<(Ident, Own, Shape)>,
   flat: Vec<(Ident, Flat)>,
+  /// Those that no word gives.
+  skipped: Vec<Ident>,
+  /// The variant without a value that nobody has to write.
+  default: Option<Ident>,
 }
 
 enum Read {
-  Own(Own, Shape),
-  Flat(Flat),
+  Own(Box<Own>, Shape),
+  Flat(Box<Flat>),
+  Skipped,
 }
 
 impl Choice {
   fn read(of: &Container, data: &DataEnum) -> syn::Result<Self> {
-    let (mut own, mut flat) = (Vec::new(), Vec::new());
+    let (mut own, mut flat, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    let mut default = None;
     for (variant, read) in collect(data.variants.iter().map(|one| Ok((one, variant(of, one)?))))? {
+      let (is_default, read) = read;
+      if is_default && default.replace(variant.ident.clone()).is_some() {
+        let text = "two variants are the `default`";
+        return Err(syn::Error::new(variant.ident.span(), text));
+      }
       match read {
-        Read::Own(word, shape) => own.push((variant.ident.clone(), word, shape)),
-        Read::Flat(group) => flat.push((variant.ident.clone(), group)),
+        Read::Own(word, shape) => own.push((variant.ident.clone(), *word, shape)),
+        Read::Flat(group) => flat.push((variant.ident.clone(), *group)),
+        Read::Skipped => skipped.push(variant.ident.clone()),
       }
     }
-    if let Some((ident, ..)) = own
-      .iter()
-      .filter(|(_, own, _)| own.default.is_some())
-      .nth(1)
-    {
-      return Err(syn::Error::new(
-        ident.span(),
-        "two variants are the `default`",
-      ));
-    }
-    Ok(Self { own, flat })
+    Ok(Self {
+      own,
+      flat,
+      skipped,
+      default,
+    })
   }
 }
 
-fn variant(of: &Container, variant: &Variant) -> syn::Result<Read> {
+/// The variant, and whether it is the default.
+fn variant(of: &Container, variant: &Variant) -> syn::Result<(bool, Read)> {
   let words = Words::of_variant(&variant.attrs, &variant.fields)?;
+  let is_default = words.is_default();
+  if words.is_skipped() {
+    return Ok((is_default, Read::Skipped));
+  }
+  let text = snake_case(&variant.ident.to_string());
   let name = crate::input::Name {
-    text: snake_case(&variant.ident.to_string()),
+    text: of
+      .rename_all
+      .map_or(text.clone(), |case| case.of_variant(&text)),
     span: variant.ident.span(),
   };
   let one = match &variant.fields {
@@ -72,14 +87,15 @@ fn variant(of: &Container, variant: &Variant) -> syn::Result<Read> {
     _ => None,
   };
   if let (Some(ty), true) = (&one, words.is_flat()) {
-    return Ok(Read::Flat(words.flat(&of.ident, name, ty.clone())?));
+    let group = words.flat(&of.ident, name, ty.clone())?;
+    return Ok((false, Read::Flat(Box::new(group))));
   }
   let krate = &of.krate;
   let (ty, shape): (Type, _) = match (one, &variant.fields) {
     (Some(ty), _) => (ty, Shape::Value),
     (None, Fields::Named(fields)) => {
       let inner = of.variant(&variant.ident);
-      let body = Body::read(&of.ident, &variant.fields)?;
+      let body = Body::read(&inner, &of.ident, &variant.fields)?;
       let (ident, (_, args, _)) = (&inner.ident, inner.generics.split_for_impl());
       let ty = parse_quote!(#ident #args);
       (
@@ -89,7 +105,8 @@ fn variant(of: &Container, variant: &Variant) -> syn::Result<Read> {
     }
     _ => (parse_quote!(#krate::Flag), Shape::Unit),
   };
-  Ok(Read::Own(words.own(name, ty, doc(&variant.attrs))?, shape))
+  let own = words.own(of, name, ty, doc(&variant.attrs))?;
+  Ok((is_default, Read::Own(Box::new(own), shape)))
 }
 
 /// `OkOrElse` is `ok_or_else`, and `HTTPServer` is `http_server`.
@@ -127,7 +144,10 @@ pub fn expand(of: &Container, data: &DataEnum) -> syn::Result<TokenStream> {
   });
   let mut fields = vec![(format_ident!("choice"), quote!(#p::Choice))];
   fields.extend(own.chain(flat).enumerate().map(|(i, ty)| (field(i), ty)));
-  let draft = group::draft(of, &fields, &[]);
+  let fns = choice.own.iter().enumerate();
+  let fns = fns.flat_map(|(i, (_, own, _))| of.word_fns(&field(i), own));
+  let fns: Vec<_> = fns.chain(of.own_fns()).collect();
+  let draft = group::draft(of, &fields, &fns);
   let words = words(of, &choice);
   let none = quote!(::core::option::Option::None);
   let units = choice
@@ -141,7 +161,7 @@ pub fn expand(of: &Container, data: &DataEnum) -> syn::Result<TokenStream> {
   let value = group::value(of, &short, &none, false);
   let (ways_in, check) = (group::ways_in(of), group::check(of));
   Ok(quote_spanned! {Span::mixed_site()=>
-    #[allow(unused_variables, unreachable_pub, clippy::needless_update)]
+    #[allow(unused_variables, unreachable_pub, single_use_lifetimes, clippy::needless_update)]
     const _: () = {
       #(#structs)*
       #draft
@@ -185,6 +205,7 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
   let table = of.table(
     choice.own.iter().map(|(_, own, _)| own),
     choice.flat.iter().map(|(_, flat)| flat),
+    None,
     true,
   );
   let checked = quote_spanned!(mixed(ident.span())=> <Self as #krate::Words>::RAW.checked());
@@ -206,7 +227,8 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
       .map(|(i, ty)| (field(first_flat + i), ty))
   };
   let (nothing, no) = (quote!({}), quote!(#p::State::No));
-  let read_own = own().map(|(field, ty)| quote!(#ty::value_read(&mut draft.#field, word, cx)));
+  let read_own = choice.own.iter().enumerate();
+  let read_own = read_own.map(|(i, (_, own, _))| of.read_word(&field(i), own));
   let read_own = group::by_index(read_own, &nothing);
   let read_flat = flat().map(|(field, ty)| quote!(#ty::words_read(&mut draft.#field, word, cx)));
   let read_flat = group::by_index(read_flat, &nothing);
@@ -216,10 +238,9 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
   let state_flat = group::by_index(state_flat, &no);
 
   let some = quote!(::core::option::Option::Some);
-  let default = choice.own.iter().find(|(_, own, _)| own.default.is_some());
-  let required = default.is_none();
-  let without = match default {
-    Some((variant, ..)) => quote!(#some(Self::#variant)),
+  let required = choice.default.is_none();
+  let without = match &choice.default {
+    Some(variant) => quote!(#some(Self::#variant)),
     None => quote!({
       #p::one_of(&<Self as #krate::Words>::TABLE, cx);
       ::core::option::Option::None
@@ -234,7 +255,10 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
       let value = quote!(#ty::value_finish(draft.#field, #name, cx)?);
       match shape {
         Shape::Unit => quote!({ #value; #some(Self::#variant) }),
-        Shape::Value => quote!(#some(Self::#variant(#value))),
+        Shape::Value => {
+          let value = of.finish_word(&field, own);
+          quote!(#some(Self::#variant(#value?)))
+        }
         Shape::Fields(all) => {
           let names: Vec<_> = all.2.iter().map(|field| &field.ident).collect();
           quote!({ let value = #value; #some(Self::#variant { #(#names: value.#names),* }) })
@@ -267,9 +291,12 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
           };
           quote!(Self::#variant => #p::write_word(#entry, &#on, #default, out, cx))
         }
-        Shape::Value => {
-          quote!(Self::#variant(value) => #p::write_variant(#entry, value, out, cx))
-        }
+        Shape::Value => match of.to_write(&field(i), own, &quote!(value)) {
+          Some(value) => {
+            quote!(Self::#variant(value) => #p::write_variant(#entry, #value, out, cx))
+          }
+          None => quote!(Self::#variant(_) => #p::write_none(#entry, out, cx)),
+        },
         Shape::Fields(all) => {
           let names: Vec<_> = all.2.iter().map(|field| &field.ident).collect();
           let locals: Vec<_> = (0..names.len())
@@ -291,9 +318,17 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
   let write_flat = choice.flat.iter().enumerate().map(|(i, (variant, _))| {
     quote!(Self::#variant(value) => #p::write_flat_variant(&<Self as #krate::Words>::TABLE.groups[#i], value, out, cx))
   });
-  let write = match choice.own.len() + choice.flat.len() {
+  let of_type = of.ident.to_string();
+  let write_skipped = choice.skipped.iter().map(|variant| {
+    // The one that nobody has to write is written as nothing.
+    match choice.default.as_ref() == Some(variant) {
+      true => quote!(Self::#variant => {}),
+      false => quote!(Self::#variant { .. } => #p::write_no_word(#of_type, cx)),
+    }
+  });
+  let write = match choice.own.len() + choice.flat.len() + choice.skipped.len() {
     0 => quote!(match *self {}),
-    _ => quote!(match self { #(#write_own,)* #(#write_flat,)* }),
+    _ => quote!(match self { #(#write_own,)* #(#write_flat,)* #(#write_skipped,)* }),
   };
   quote! {
     #[automatically_derived]

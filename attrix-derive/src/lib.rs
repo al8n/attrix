@@ -2,7 +2,10 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod alike;
+mod case;
 mod choice;
+mod fns;
 mod group;
 mod input;
 mod model;
@@ -18,6 +21,29 @@ use syn::{DeriveInput, parse_macro_input};
 /// line in the table of words. All of a struct's words are checked where it stands: two of one name
 /// do not compile.
 ///
+/// It may have parameters of every kind: lifetimes, types and constants, with bounds, defaults and a
+/// `where` clause. A type that a word holds is bounded by `Value`, and one that is flattened by
+/// `Words`. One that no word uses needs `Clone` alone, as the group itself does.
+///
+/// # What a field holds
+///
+/// | | |
+/// |---|---|
+/// | `Flag`, `Switch`, `bool` | `x`; `x` and `x = false`; `x = true`, which has to be there. For a word that turns something on, take one of the first two |
+/// | integers, floats, `char`, `String`, `PathBuf` | `x = 1`, `x = "text"`. Take `Text` and not `String` where a fault of your own has to stand at the text |
+/// | `Arg`, `Func` | a value, or a function: a path in quotes, or an expression. Take these and not `syn::Expr`, for which a quoted path is a text |
+/// | a type of `syn` | `x = Vec<T>`, `x = "Vec<T>"`: types, paths, names, bounds, visibilities, `where` clauses, literals |
+/// | `Option<T>` | a `T` that may be left out |
+/// | `Given<T>` | a `T`, and where it was written |
+/// | `List<T>`, `BTreeSet<T>`, `HashSet<T>` | `x = a`, `x(a, b)` |
+/// | `Each<T>` | a group that stands there several times |
+/// | `Named<T>`, `BTreeMap<K, T>`, `HashMap<K, T>` | `x(a = .., b = ..)`, with names that the user chooses |
+/// | `Any` | whatever follows the word |
+/// | another struct or enum that derives `Attrix` | `x(..)` with its words |
+/// | `Box<T>`, `Rc<T>`, `Arc<T>` | what `T` is |
+///
+/// `attrix::kind!` makes any other type one of these.
+///
 /// # On the struct
 ///
 /// | | |
@@ -26,6 +52,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `contexts(on_type, on_field = "a field")` | the places that it is read at, and how a text calls them. `Cx::new` is given one, and `from_attributes` and `Parse`, which have none, are not written. A group that a word holds, or that is flattened, has those of the group that it stands in; it names them itself only to call them otherwise |
 /// | `elsewhere(TypeWords = "a type")` | another group, whose words are refused with "`x` is for a type" |
 /// | `key = word` | the word that tells two entries of an `Each` apart |
+/// | `rename_all = "camelCase"` | the case of every word that has no `name`: `lowercase`, `UPPERCASE`, `snake_case`, `SCREAMING_SNAKE_CASE`, `camelCase` or `PascalCase`. A field's `_` stays in the first two, as it does in serde. Of an enum it is for the variants, and not for their fields |
+/// | `default`, `default = value`, `default = "path::to::f"` | one value of the struct, which has what each word holds that is not written. A field's own `default` goes before it. Every field is `Clone` |
+/// | `alone = value` | what the word means that holds the struct, with nothing behind it |
+/// | `eq = f` | `f` reads what stands behind `word =`, where `main` is not enough. It is a `fn(ParseStream<'_>) -> syn::Result<Self>` |
 /// | `of = "library"` | whose the features are; otherwise it is the first `name`, or the crate |
 /// | `crate = ::path` | where attrix is |
 ///
@@ -37,6 +67,9 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `was(a, b)` | names of earlier versions, which are refused with "`a` is now `x`" |
 /// | `was(a = "x(b)")` | the same with the form that stands for it now: "`a` is now `x(b)`" |
 /// | `default`, `default = value`, `default = "path::to::f"` | the value if the word is not written |
+/// | `map(type = T, fn = f)` | a `T` is read, and `f(T)` is the field |
+/// | `try_map(type = T, fn = f)` | the same with a `Result` of the field. Its error, which is `Display`, stands at the value |
+/// | `with = f`, `with(fn = f)` | `f` reads what stands behind `word =`, for a type that is no `Value`. It is a `fn(ParseStream<'_>) -> syn::Result<Field>` |
 /// | `main` | `word = value` of the whole struct sets this field |
 /// | `needs(a, b = true)` | the word needs those, and `b` not as `b = false` |
 /// | `needs_one_of(a, b)` | the word needs at least one of those |
@@ -49,9 +82,20 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `no_empty` | `word()` is refused |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |
 ///
+/// A function is a path in quotes, or an expression, such as a closure. `map` and `try_map` take
+/// `write = g` beside `fn`, a `fn(&Field) -> T`, and `with(..)` takes one that gives a `TokenStream`.
+/// Without it the value is read, and refused when it is written.
+///
 /// A rule takes `note = ".."` beside its words, `needs(type, note = "the type that it returns")`. It
 /// stands behind the text of the fault: "`fn` needs `type`: the type that it returns". More rules of
 /// one kind are written one after another, each with its note.
+///
+/// # On a field that is no word
+///
+/// | | |
+/// |---|---|
+/// | `skip` | no word fills the field, and no text names it. It holds its `default`, that of the struct, or `Default::default()`. What it holds is not looked at when the struct is written |
+/// | `rest` | the words that no table knows, neither this one's nor that of a group: a `Named<V>`, or a map. `Named<Any>` lets them all through. A word that is nearly one of the group's is refused, and is the user's own if it stands in quotes: `"rper" = 1`. `allow_same` lets a name stand there twice |
 ///
 /// # On a field that is a group
 ///
@@ -78,8 +122,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `#[attrix(flatten)] Of(T)` | the words of the group `T`, without one for the variant |
 ///
 /// A word is the variant's name in snake case. A variant takes `name`, `was`, `only`, `feature`,
-/// `no_eq`, `no_alone`, `no_empty` and `allow_same`, as a field does, or what a flattened group takes. `default` is for one without a value, which is
-/// then the one that nobody has to write. On the enum stand the words that a struct has.
+/// `no_eq`, `no_alone`, `no_empty` and `allow_same`, as a field does, or what a flattened group takes; one with a value
+/// takes `map`, `try_map` and `with`. `default` is for one without a value, which is then the one that
+/// nobody has to write. `skip` is for one that no word gives, which may hold anything. On the enum
+/// stand the words that a struct has, without `default`.
 #[proc_macro_derive(Attrix, attributes(attrix))]
 pub fn attrix(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
   let input = parse_macro_input!(input as DeriveInput);
@@ -94,7 +140,7 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
   match &input.data {
     syn::Data::Struct(data) => Ok(group::expand(
       &of,
-      &model::Body::read(&input.ident, &data.fields)?,
+      &model::Body::read(&of, &input.ident, &data.fields)?,
     )),
     syn::Data::Enum(data) => choice::expand(&of, data),
     syn::Data::Union(_) => Err(syn::Error::new(

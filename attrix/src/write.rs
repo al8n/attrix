@@ -1,14 +1,19 @@
 //! The way back: a value as the words that are read as it.
 
 use proc_macro2::{Span, TokenStream};
-use quote::quote;
-use syn::parse::{ParseStream, Parser};
+use quote::{ToTokens, quote};
+use syn::{
+  Ident, LitStr,
+  ext::IdentExt,
+  parse::{ParseStream, Parser},
+};
 
 use crate::{
   cx::Cx,
   fault::{Kind, Part},
   group::table_of,
-  read::{Value, Words},
+  near,
+  read::{Rest, Value, Words},
   reader,
   table::{Entry, Forms, Group, Link, Table},
 };
@@ -24,15 +29,32 @@ enum Tail {
 /// A word that is written.
 #[derive(Clone, Debug)]
 struct Item {
+  /// Empty for a name of the user's.
   name: &'static str,
+  own: Option<OwnName>,
   tail: Tail,
   /// It equals the default, so it is written only if another word needs it.
   left_out: bool,
 }
 
+/// A name of the user's.
+#[derive(Clone, Debug)]
+struct OwnName {
+  ident: Ident,
+  /// Bare, it would be read as something else.
+  quoted: bool,
+}
+
 impl Item {
   fn tokens(&self) -> TokenStream {
-    let name: TokenStream = self.name.parse().expect("a word is an identifier");
+    let name = match &self.own {
+      Some(OwnName {
+        ident,
+        quoted: true,
+      }) => LitStr::new(&ident.unraw().to_string(), ident.span()).into_token_stream(),
+      Some(own) => own.ident.to_token_stream(),
+      None => self.name.parse().expect("a word is an identifier"),
+    };
     match &self.tail {
       Tail::Alone => name,
       Tail::Eq(value) => quote!(#name = #value),
@@ -95,6 +117,7 @@ impl Writer {
   fn push(&mut self, name: &'static str, tail: Tail) {
     self.items.push(Item {
       name,
+      own: None,
       tail,
       left_out: false,
     });
@@ -142,6 +165,10 @@ impl Writer {
   fn settle_in(mut self, table: &'static Table, views: &mut Vec<&'static Group>, cx: &Cx) -> Self {
     while put_back(table, cx.context(), views, &mut self) {}
     self.items.retain(|item| !item.left_out);
+    for own in self.items.iter_mut().filter_map(|item| item.own.as_mut()) {
+      let found = near::entry_or_rest(table, &own.ident.unraw().to_string(), cx);
+      own.quoted = !matches!(found, Ok((_, true)));
+    }
     self
   }
 
@@ -150,7 +177,12 @@ impl Writer {
     quote!(#(#items),*)
   }
 
-  fn same(&self, other: &Self) -> bool {
+  /// Whether the word is wanted.
+  pub(crate) fn asks_for(&self, word: &str) -> bool {
+    self.only.is_none_or(|only| only == word)
+  }
+
+  pub(crate) fn same(&self, other: &Self) -> bool {
     self.items.len() == other.items.len()
       && self
         .items
@@ -270,7 +302,7 @@ pub fn word<V: Value>(
   out: &mut Writer,
   cx: &mut Cx,
 ) {
-  if out.only.is_some_and(|only| only != cx.spell(entry.name)) {
+  if !out.asks_for(&cx.spell(entry.name)) {
     return;
   }
   let mut written = Writer::of_word(entry);
@@ -371,6 +403,78 @@ fn visible(own: &'static str, cx: &mut Cx) -> Option<&'static str> {
   Some(name)
 }
 
+/// Writes a value under a name of the user's.
+pub(crate) fn name<V: Value>(ident: &Ident, value: &V, out: &mut Writer, cx: &mut Cx) {
+  let word = ident.unraw().to_string();
+  let mut written = Writer::default();
+  let fault = cx.caught(|cx| value.value_write("", &mut written, cx));
+  if fault.is_some() || written.items.is_empty() {
+    return unwritten(word, cx);
+  }
+  for item in written.items {
+    let mut others = out.items.iter().filter_map(|item| item.own.as_ref());
+    if !out.same && others.any(|other| other.ident.unraw() == word) {
+      return fault_twice(word, cx);
+    }
+    let own = Some(OwnName {
+      ident: ident.clone(),
+      quoted: false,
+    });
+    out.items.push(Item { own, ..item });
+  }
+}
+
+fn fault_twice(word: String, cx: &mut Cx) {
+  fault(Kind::Twice { word }, cx);
+}
+
+/// Writes `name(..)` for names of the user's.
+pub(crate) fn named(
+  name: &'static str,
+  table: &'static Table,
+  out: &mut Writer,
+  cx: &mut Cx,
+  write: impl FnOnce(&mut Writer, &mut Cx),
+) {
+  let mut inner = Writer {
+    same: out.same,
+    ..Writer::default()
+  };
+  write(&mut inner, cx);
+  if !inner.items.is_empty() {
+    out.paren(name, inner.settle(table, cx).tokens());
+  }
+}
+
+/// Writes the words of the field that takes those which no table knows.
+pub fn rest<R: Rest>(
+  entry: &'static Entry,
+  value: &R,
+  default: Option<&R>,
+  out: &mut Writer,
+  cx: &mut Cx,
+) {
+  if out.only.is_some() {
+    return;
+  }
+  let all = |value: &R, cx: &mut Cx| {
+    let mut names = Writer::of_word(entry);
+    value.rest_write(&mut names, cx);
+    names
+  };
+  let names = all(value, cx);
+  if let Some(default) = default {
+    let is_it = cx.caught_in(|cx| all(default, cx).same(&names));
+    if is_it {
+      return;
+    }
+    if names.items.is_empty() {
+      return unwritten(entry.name.to_owned(), cx);
+    }
+  }
+  out.items.extend(names.items);
+}
+
 /// Writes a group whose words stand beside the others.
 pub fn group<G: Words>(group: &'static Group, value: &G, out: &mut Writer, cx: &mut Cx) {
   let (before, first) = (cx.faults().len(), out.items.len());
@@ -407,7 +511,7 @@ fn check_fixed<G: Words>(group: &'static Group, value: &G, items: Vec<Item>, cx:
     cx.open("", here);
     let mut draft = G::Draft::default();
     let parser = |input: ParseStream<'_>| {
-      reader::words(&G::TABLE, input, cx, &mut |word, cx| {
+      reader::words(table_of::<G>(), input, cx, &mut |word, cx| {
         G::words_read(&mut draft, word, cx)
       });
       Ok(())
@@ -446,18 +550,53 @@ fn into<G: Words>(value: &G, mut out: Writer, cx: &mut Cx) -> Writer {
   out.settle(table_of::<G>(), cx)
 }
 
+/// Writes a group whose words stand beside the others, and which is `default` without them.
+pub fn group_or<G: Words>(
+  flat: &'static Group,
+  value: &G,
+  default: &G,
+  out: &mut Writer,
+  cx: &mut Cx,
+) {
+  if !flat.fix.is_empty() || out.only.is_some() {
+    return group(flat, value, out, cx);
+  }
+  let is_it = cx.caught_in(|cx| cx.through(flat, |cx| level(value, cx).same(&level(default, cx))));
+  if !is_it {
+    some(flat.table.of.to_owned(), out, cx, |out, cx| {
+      group(flat, value, out, cx)
+    });
+  }
+}
+
 /// Writes a group that is the value of a word.
 pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer, cx: &mut Cx) {
+  let inner = inner(name, value, cx);
+  shortest::<G>(name, &inner, true, true, out);
+}
+
+/// The words in the parentheses of `name(..)`.
+pub(crate) fn inner<G: Words>(name: &'static str, value: &G, cx: &mut Cx) -> Writer {
   let (word, here) = (cx.spell(name), cx.here());
   cx.open(&word, here);
   let mut inner = Writer::default();
   let table = table_of::<G>();
   cx.inside(table, |cx| value.words_write(&mut inner, cx));
   cx.close();
-  let inner = inner.settle(table, cx);
-  let takes_eq = G::FORMS.has(Forms::EQ) && !out.no_eq;
+  inner.settle(table, cx)
+}
+
+/// Writes them in the shortest form. `alone` and `eq`: whether these forms say what the words say.
+pub(crate) fn shortest<G: Words + Value>(
+  name: &'static str,
+  inner: &Writer,
+  alone: bool,
+  eq: bool,
+  out: &mut Writer,
+) {
+  let takes_eq = eq && G::FORMS.has(Forms::EQ) && !out.no_eq;
   match &inner.items[..] {
-    [] if G::FORMS.has(Forms::ALONE) && !out.no_alone => out.alone(name),
+    [] if alone && G::FORMS.has(Forms::ALONE) && !out.no_alone => out.alone(name),
     [
       Item {
         name: main,
@@ -505,7 +644,14 @@ pub fn value(name: &'static str, tokens: TokenStream, out: &mut Writer, cx: &mut
 }
 
 /// Writes the entries of a list, each of which has to fit behind a `=`.
-pub(crate) fn list<V: Value>(name: &'static str, values: &[V], out: &mut Writer, cx: &mut Cx) {
+/// `sorted`: in the order of what is written, for values that have none.
+pub(crate) fn list<'v, V: Value + 'v>(
+  name: &'static str,
+  values: impl IntoIterator<Item = &'v V>,
+  sorted: bool,
+  out: &mut Writer,
+  cx: &mut Cx,
+) {
   let mut all: Vec<TokenStream> = Vec::new();
   for value in values {
     let before = cx.faults().len();
@@ -520,6 +666,9 @@ pub(crate) fn list<V: Value>(name: &'static str, values: &[V], out: &mut Writer,
       fault(Kind::Twice { word: text }, cx);
     }
     all.push(tokens);
+  }
+  if sorted {
+    all.sort_by_cached_key(ToString::to_string);
   }
   match &mut all[..] {
     [] => {}

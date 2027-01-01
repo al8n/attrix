@@ -1,12 +1,18 @@
-//! Types, names and the like, which mean the same with and without quotes.
+//! Types, names and the like, which mean the same with and without quotes, and expressions.
 
 use quote::ToTokens;
 use syn::{
-  Ident, LitStr, Path, Token, Type, Visibility, WherePredicate,
+  Expr, ExprArray, ExprClosure, ExprPath, ExprRange, Ident, Lifetime, Lit, LitBool, LitByte,
+  LitByteStr, LitCStr, LitChar, LitFloat, LitInt, LitStr, Meta, Path, Token, Type, TypeArray,
+  TypeFnPtr, TypeParamBound, TypePath, TypeReference, TypeTuple, Visibility, WhereClause,
+  WherePredicate,
   parse::{Parse, ParseStream},
 };
 
-use crate::{kind, kinds::text::whole};
+use crate::{
+  kind,
+  kinds::text::{no_suffix, whole},
+};
 
 /// Reads with `read`, from the input or from the string literal that stands there.
 ///
@@ -65,3 +71,55 @@ kind!(
   |input| bare_or_quoted(input, WherePredicate::parse),
   |bound| bound.to_token_stream()
 );
+kind!(
+  WhereClause,
+  |input| bare_or_quoted(input, WhereClause::parse),
+  // Bare, it would take the next word as one of its bounds.
+  |bounds| bounds.to_token_stream().to_string().to_token_stream()
+);
+kind!(
+  TypeParamBound,
+  |input| bare_or_quoted(input, TypeParamBound::parse),
+  |bound| bound.to_token_stream()
+);
+kind!(
+  Lifetime,
+  |input| bare_or_quoted(input, Lifetime::parse),
+  |lifetime| lifetime.to_token_stream()
+);
+
+macro_rules! types {
+  ($($ty:ident)*) => {$(
+    kind!($ty, |input| bare_or_quoted(input, $ty::parse), |ty| ty.to_token_stream());
+  )*};
+}
+
+types!(TypeArray TypeFnPtr TypePath TypeReference TypeTuple);
+
+// What is written is what is read: a string literal is a string literal. For a value or a function
+// that stands in quotes as a path, take `Arg` or `Func`.
+macro_rules! as_written {
+  ($($ty:ident)*) => {$(
+    kind!($ty, |input| input.parse(), |value| value.to_token_stream());
+  )*};
+}
+
+as_written!(Expr ExprArray ExprClosure ExprPath ExprRange Meta);
+as_written!(Lit LitBool LitFloat LitInt);
+
+macro_rules! literals {
+  ($($ty:ident)*) => {$(
+    kind!(
+      $ty,
+      |input| {
+        let lit: $ty = input.parse()?;
+        no_suffix(lit.suffix(), lit.span()).map(|()| lit)
+      },
+      |lit| lit.to_token_stream()
+    );
+  )*};
+}
+
+literals!(LitByte LitByteStr LitCStr LitChar);
+kind!(LitStr, |input| whole(input.parse()?), |text| text
+  .to_token_stream());

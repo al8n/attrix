@@ -1,10 +1,12 @@
-//! What may be left out, and what stands in a box.
+//! What may be left out, and what stands in a box, in an `Rc` or in an `Arc`.
+
+use std::{rc::Rc, sync::Arc};
 
 use crate::{
   cx::Cx,
   place::State,
   read::{Value, Word, Words},
-  table::{Forms, Table},
+  table::{Forms, OtherTable, Table},
   write::{self, Writer},
 };
 
@@ -15,6 +17,7 @@ impl<T: Value> Value for Option<T> {
   const REPEATS: bool = T::REPEATS;
   const LISTED: bool = T::LISTED;
   const JOINS: bool = T::JOINS;
+  const INSIDE: Option<OtherTable> = T::INSIDE;
   const MAIN: Option<&'static str> = T::MAIN;
   const TABLES: () = T::TABLES;
   type Draft = T::Draft;
@@ -44,45 +47,6 @@ impl<T: Value> Value for Option<T> {
         value.value_write(name, out, cx)
       });
     }
-  }
-}
-
-/// What may hold itself has to be in a box, and then its draft is in one too.
-impl<T: Value> Value for Box<T> {
-  const FORMS: Forms = T::FORMS;
-  const REQUIRED: bool = T::REQUIRED;
-  const REPEATS: bool = T::REPEATS;
-  const LISTED: bool = T::LISTED;
-  const JOINS: bool = T::JOINS;
-  const MAIN: Option<&'static str> = T::MAIN;
-  const TABLES: () = T::TABLES;
-  type Draft = Option<Box<T::Draft>>;
-
-  fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
-    T::value_read(draft.get_or_insert_default(), word, cx);
-  }
-
-  fn value_nth(draft: &Self::Draft) -> u16 {
-    draft.as_ref().map_or(0, |draft| T::value_nth(draft))
-  }
-
-  fn value_state(draft: &Self::Draft) -> State {
-    draft
-      .as_ref()
-      .map_or(State::No, |draft| T::value_state(draft))
-  }
-
-  fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
-    T::value_finish(
-      draft.map_or_else(T::Draft::default, |draft| *draft),
-      name,
-      cx,
-    )
-    .map(Box::new)
-  }
-
-  fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx) {
-    T::value_write(self, name, out, cx);
   }
 }
 
@@ -123,28 +87,74 @@ impl<G: Words> Words for Option<G> {
   }
 }
 
-/// The same words. Only the value and its draft are in a box, so that a large group takes less
-/// room in what holds it.
-impl<G: Words> Words for Box<G> {
-  const RAW: Table = G::RAW;
-  const TABLE: Table = G::TABLE;
-  const INNER: () = G::INNER;
-  const REQUIRED: bool = G::REQUIRED;
-  type Draft = Box<G::Draft>;
+macro_rules! boxes {
+  ($($ty:ident)*) => {$(
+    /// What may hold itself has to be in a box, and then its draft is in one too.
+    impl<T: Value> Value for $ty<T> {
+      const FORMS: Forms = T::FORMS;
+      const REQUIRED: bool = T::REQUIRED;
+      const REPEATS: bool = T::REPEATS;
+      const LISTED: bool = T::LISTED;
+      const JOINS: bool = T::JOINS;
+      const INSIDE: Option<OtherTable> = T::INSIDE;
+      const MAIN: Option<&'static str> = T::MAIN;
+      const TABLES: () = T::TABLES;
+      type Draft = Option<Box<T::Draft>>;
 
-  fn words_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
-    G::words_read(draft, word, cx);
-  }
+      fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+        T::value_read(draft.get_or_insert_default(), word, cx);
+      }
 
-  fn words_state(draft: &Self::Draft, name: Option<&str>) -> State {
-    G::words_state(draft, name)
-  }
+      fn value_nth(draft: &Self::Draft) -> u16 {
+        draft.as_ref().map_or(0, |draft| T::value_nth(draft))
+      }
 
-  fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self> {
-    G::words_finish(*draft, cx).map(Box::new)
-  }
+      fn value_state(draft: &Self::Draft) -> State {
+        draft
+          .as_ref()
+          .map_or(State::No, |draft| T::value_state(draft))
+      }
 
-  fn words_write(&self, out: &mut Writer, cx: &mut Cx) {
-    G::words_write(self, out, cx);
-  }
+      fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
+        T::value_finish(
+          draft.map_or_else(T::Draft::default, |draft| *draft),
+          name,
+          cx,
+        )
+        .map($ty::new)
+      }
+
+      fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx) {
+        T::value_write(self, name, out, cx);
+      }
+    }
+
+    /// The same words. Only the value and its draft are in a box, so that a large group takes less
+    /// room in what holds it.
+    impl<G: Words> Words for $ty<G> {
+      const RAW: Table = G::RAW;
+      const TABLE: Table = G::TABLE;
+      const INNER: () = G::INNER;
+      const REQUIRED: bool = G::REQUIRED;
+      type Draft = Box<G::Draft>;
+
+      fn words_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+        G::words_read(draft, word, cx);
+      }
+
+      fn words_state(draft: &Self::Draft, name: Option<&str>) -> State {
+        G::words_state(draft, name)
+      }
+
+      fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self> {
+        G::words_finish(*draft, cx).map($ty::new)
+      }
+
+      fn words_write(&self, out: &mut Writer, cx: &mut Cx) {
+        G::words_write(self, out, cx);
+      }
+    }
+  )*};
 }
+
+boxes!(Box Rc Arc);

@@ -158,7 +158,8 @@ fn lists_that_name_no_word() {
     assert_eq!(
       refused(top(&[], groups)),
       format!(
-        "`Top`: `{what}` names the word `skipp`, which the group `view` (`View`) does not have"
+        "`Top`: `{what}` names the word `skipp`, which the group `view` (`View`) does not have; \
+         did you mean `skip`?"
       )
     );
   }
@@ -329,7 +330,7 @@ fn a_rule_or_a_key_that_names_no_word() {
   });
   assert_eq!(
     rule,
-    "`View`: a rule of the word `skip` names `vs`, which is no word of it"
+    "`View`: a rule of the word `skip` names `vs`, which is no word of it; did you mean `vis`?"
   );
   const GHOST: &[Rule] = &[Rule {
     word: "ghost",
