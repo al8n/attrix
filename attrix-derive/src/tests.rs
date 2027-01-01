@@ -18,7 +18,10 @@ fn what_is_no_struct_with_named_fields() {
     )),
     [text]
   );
-  assert_eq!(wrong(parse_quote!(union A { a: u8 })), [text]);
+  assert_eq!(
+    wrong(parse_quote!(union A { a: u8 })),
+    ["`Attrix` is for a struct with named fields and for an enum"]
+  );
 }
 
 #[test]
@@ -60,4 +63,52 @@ fn words_that_it_does_not_take() {
     }),
     ["two fields are `main`, and `= value` can only set one"]
   );
+}
+
+#[test]
+fn what_an_enum_does_not_take() {
+  assert_eq!(
+    wrong(parse_quote! {
+      enum A {
+        #[attrix(main)]
+        A,
+        #[attrix(flatten)]
+        B,
+        #[attrix(default)]
+        C(u8),
+        #[attrix(default = 3)]
+        D,
+        E(u8, u8),
+        #[attrix(flatten)]
+        F(A),
+      }
+    }),
+    [
+      "`main`, `needs` and `not_with` are for a field: one variant stands alone",
+      "`flatten` is for a variant that holds a group",
+      "`default` is for a variant without a value, and has none itself",
+      "`default` is for a variant without a value, and has none itself",
+      "a variant holds nothing, one value, or named fields",
+      "`A` cannot be flattened into itself",
+    ]
+  );
+  assert_eq!(
+    wrong(parse_quote! {
+      enum A { #[attrix(default)] B, #[attrix(default)] C }
+    }),
+    ["two variants are the `default`"]
+  );
+}
+
+#[test]
+fn the_word_of_a_variant() {
+  for (name, word) in [
+    ("Text", "text"),
+    ("OkOrElse", "ok_or_else"),
+    ("HTTPServer", "http_server"),
+    ("U8", "u8"),
+    ("Already_Snake", "already_snake"),
+  ] {
+    assert_eq!(super::choice::snake_case(name), word);
+  }
 }
