@@ -83,7 +83,8 @@ pub fn expand(
   }
   let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
   let (generics, args, bounds) = of.generics.split_for_impl();
-  let (group, beside) = match words.is_empty() {
+  // Without words of its own it may still name those of another group.
+  let (group, beside) = match words.is_empty() && of.elsewhere.is_empty() {
     true => (quote!(()), None),
     false => {
       let (ty, code) = beside(of, &words)?;
