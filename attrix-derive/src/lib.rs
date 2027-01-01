@@ -21,6 +21,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// line in the table of words. All of a struct's words are checked where it stands: two of one name
 /// do not compile.
 ///
+/// It may have parameters of every kind: lifetimes, types and constants, with bounds, defaults and a
+/// `where` clause. A type that a word holds is bounded by `Value`, and one that is flattened by
+/// `Words`. One that no word uses needs `Clone` alone, as the group itself does.
+///
 /// # What a field holds
 ///
 /// | | |

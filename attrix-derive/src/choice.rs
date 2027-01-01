@@ -161,7 +161,7 @@ pub fn expand(of: &Container, data: &DataEnum) -> syn::Result<TokenStream> {
   let value = group::value(of, &short, &none, false);
   let (ways_in, check) = (group::ways_in(of), group::check(of));
   Ok(quote_spanned! {Span::mixed_site()=>
-    #[allow(unused_variables, unreachable_pub, clippy::needless_update)]
+    #[allow(unused_variables, unreachable_pub, single_use_lifetimes, clippy::needless_update)]
     const _: () = {
       #(#structs)*
       #draft

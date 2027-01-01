@@ -20,17 +20,11 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
     .map(|(ident, flat)| (ident.clone(), of.words(&flat.ty)));
   let rest = body.rest.iter();
   let rest = rest.map(|rest| (rest.ident.clone(), of.value(&rest.ty)));
-  // Of a variant: its fields need not use each parameter of the enum.
-  let of_variant = of.variant_of.as_ref().map(|_| {
-    let (name, (_, args, _)) = (&of.ident, of.generics.split_for_impl());
-    let ty = quote!(::core::marker::PhantomData<fn() -> #name #args>);
-    (format_ident!("__attrix_of"), ty)
-  });
   let fields = own
     .chain(flat)
     .chain(rest)
     .map(|(ident, ty)| (ident, quote!(#ty::Draft)));
-  let fields: Vec<_> = fields.chain(of_variant).collect();
+  let fields: Vec<_> = fields.collect();
   let fns: Vec<_> = body
     .own
     .iter()
@@ -47,7 +41,7 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
   let (short, main) = short(of, body);
   let (value, ways_in, check) = (value(of, &short, &main, true), ways_in(of), check(of));
   quote_spanned! {Span::mixed_site()=>
-    #[allow(unused_variables, unreachable_pub, clippy::needless_update)]
+    #[allow(unused_variables, unreachable_pub, single_use_lifetimes, clippy::needless_update)]
     const _: () = {
       #draft
       #words
@@ -66,8 +60,17 @@ pub fn draft_name() -> Ident {
 /// parameter.
 pub fn draft(of: &Container, fields: &[(Ident, TokenStream)], fns: &[TokenStream]) -> TokenStream {
   let (draft, (generics, args, bounds)) = (draft_name(), of.generics.split_for_impl());
-  let names: Vec<_> = fields.iter().map(|(name, _)| name).collect();
-  let types = fields.iter().map(|(_, ty)| ty);
+  // A parameter may be in no word: in a field that is skipped, or made by a function.
+  let name = &of.ident;
+  let uses = (!of.generics.params.is_empty()).then(|| {
+    (
+      format_ident!("__attrix_of"),
+      quote!(::core::marker::PhantomData<fn() -> #name #args>),
+    )
+  });
+  let fields = || fields.iter().chain(&uses);
+  let names: Vec<_> = fields().map(|(name, _)| name).collect();
+  let types = fields().map(|(_, ty)| ty);
   let fns = (!fns.is_empty()).then(|| quote!(impl #generics #draft #args #bounds { #(#fns)* }));
   quote! {
     #[doc(hidden)]
