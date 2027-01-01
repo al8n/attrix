@@ -420,20 +420,19 @@ pub fn ways_in(of: &Container) -> Option<TokenStream> {
 /// with parameters it takes the defaults, and no words for one that is a group itself.
 pub fn check(of: &Container) -> Option<TokenStream> {
   let (krate, ident) = (&of.krate, &of.ident);
-  let args = of.generics.params.iter().map(|param| match param {
-    GenericParam::Lifetime(_) => Some(quote!('static)),
-    GenericParam::Const(param) => param.default.as_ref().map(|(_, value)| quote!({ #value })),
-    GenericParam::Type(param) => match &param.default {
-      Some((_, ty)) => Some(quote!(#ty)),
-      None => {
-        let is_words = |bound: &TypeParamBound| {
-          matches!(bound, TypeParamBound::Trait(bound)
-            if bound.path.segments.last().is_some_and(|last| last.ident == "Words"))
-        };
-        let only_words = param.bounds.len() == 1 && param.bounds.iter().all(is_words);
-        only_words.then(|| quote!(()))
-      }
-    },
+  let args = of.generics.params.iter().filter_map(|param| match param {
+    GenericParam::Lifetime(_) => Some(Some(quote!('static))),
+    // A default may name the parameters before it, so the compiler puts it in.
+    GenericParam::Const(param) => param.default.is_none().then_some(None),
+    GenericParam::Type(param) if param.default.is_some() => None,
+    GenericParam::Type(param) => {
+      let is_words = |bound: &TypeParamBound| {
+        matches!(bound, TypeParamBound::Trait(bound)
+          if bound.path.segments.last().is_some_and(|last| last.ident == "Words"))
+      };
+      let only_words = param.bounds.len() == 1 && param.bounds.iter().all(is_words);
+      Some(only_words.then(|| quote!(())))
+    }
   });
   let args = args.collect::<Option<Vec<_>>>()?;
   let args = (!args.is_empty()).then(|| quote!(<#(#args),*>));
