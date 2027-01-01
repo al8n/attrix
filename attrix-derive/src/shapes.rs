@@ -28,9 +28,8 @@ fn style(word: &Name) -> Option<&'static str> {
 }
 
 /// What may stand behind `struct` and `enum`.
-fn styles(input: ParseStream<'_>, not_empty: Option<&mut bool>) -> syn::Result<Vec<&'static str>> {
-  let (mut all, mut is_not_empty) = (Vec::new(), false);
-  let is_enum = not_empty.is_some();
+fn styles(input: ParseStream<'_>, is_enum: bool) -> syn::Result<(Vec<&'static str>, bool)> {
+  let (mut all, mut not_empty) = (Vec::new(), false);
   if input::is_open(input) {
     let content;
     parenthesized!(content in input);
@@ -40,7 +39,7 @@ fn styles(input: ParseStream<'_>, not_empty: Option<&mut bool>) -> syn::Result<V
         Ok(())
       }
       None if is_enum && word.text == "not_empty" => {
-        is_not_empty = true;
+        not_empty = true;
         Ok(())
       }
       None if is_enum => Err(input::unknown(
@@ -50,28 +49,20 @@ fn styles(input: ParseStream<'_>, not_empty: Option<&mut bool>) -> syn::Result<V
       None => Err(input::unknown(word, "`named`, `tuple`, `newtype`, `unit`")),
     })?;
   }
-  if let Some(not_empty) = not_empty {
-    *not_empty = is_not_empty;
-  }
   if all.is_empty() {
     all.push("ALL");
   }
-  Ok(all)
+  Ok((all, not_empty))
 }
 
 pub fn read(input: ParseStream<'_>) -> syn::Result<Shapes> {
   let mut all = Shapes::default();
+  let (mut of_struct, mut of_enum) = (None, None);
   let content;
   parenthesized!(content in input);
   input::entries(&content, |word, input| match word.text.as_str() {
-    "struct" => {
-      all.of_struct = styles(input, None)?;
-      Ok(())
-    }
-    "enum" => {
-      all.of_enum = styles(input, Some(&mut all.not_empty))?;
-      Ok(())
-    }
+    "struct" => input::once(&mut of_struct, word, styles(input, false)?),
+    "enum" => input::once(&mut of_enum, word, styles(input, true)?),
     "subject" => input::once(&mut all.subject, word, input::value(input, input::text)?),
     "note" => input::once(&mut all.note, word, input::value(input, input::text)?),
     _ => match style(word) {
@@ -85,6 +76,8 @@ pub fn read(input: ParseStream<'_>) -> syn::Result<Shapes> {
       )),
     },
   })?;
+  (all.of_struct, _) = of_struct.unwrap_or_default();
+  (all.of_enum, all.not_empty) = of_enum.unwrap_or_default();
   let of_type = !(all.of_struct.is_empty() && all.of_enum.is_empty());
   if of_type == all.of_variant.is_empty() {
     return Ok(all);

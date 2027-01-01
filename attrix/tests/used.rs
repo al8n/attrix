@@ -7,7 +7,7 @@ use syn::{Generics, Ident, Type, WherePredicate, parse_quote, parse_str};
 /// The lifetimes, the types (`T*`: as itself) and the constants that `ty` uses.
 fn used(ty: &str) -> (String, bool) {
   let item: syn::ItemStruct = parse_quote! {
-    struct Item<'a, 'b: 'a, T: Copy = u8, U, r#type, const N: usize = 1, const M: bool = true>
+    struct Item<'a, 'b: 'a, 'r#type, T: Copy = u8, U, r#type, const N: usize = 1, const M: bool = true>
     where
       U: Iterator;
   };
@@ -31,6 +31,7 @@ fn every_place_that_a_parameter_has() {
   for (ty, all) in [
     ("u8", ""),
     ("&'a str", "'a"),
+    ("&'r#type str", "'r#type"),
     ("T", "T*"),
     ("type", ""),
     ("r#type", "type*"),
@@ -85,6 +86,9 @@ fn the_item_itself() {
     ("a::Item<'a, T, N>", false),
     ("Self::Out", false),
     ("Box<Self>", false),
+    ("Item<'a, (T), N>", true),
+    ("Item<'a, [T], N>", false),
+    ("Item<'a, (T,), N>", false),
   ] {
     let ty: Type = parse_str(ty).expect("a type");
     assert_eq!(
@@ -97,6 +101,13 @@ fn the_item_itself() {
   let named = name_self(parse_quote!((Self, [Self::A; 2])), &name, &generics);
   let right: Type = parse_quote!((Item::<'a, T, N>, [Item::<'a, T, N>::A; 2]));
   assert_eq!(syn::parse2::<Type>(named).expect("a type"), right);
+}
+
+#[test]
+fn the_item_itself_with_a_raw_lifetime() {
+  let item: syn::ItemStruct = parse_str("struct Item<'r#type>(&'r#type str);").expect("an item");
+  let ty: Type = parse_str("Item<'r#type>").expect("a type");
+  assert!(is_item(&ty, &item.ident, &item.generics));
 }
 
 #[test]

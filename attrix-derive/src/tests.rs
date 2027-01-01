@@ -171,6 +171,20 @@ fn what_a_struct_of_an_item_does_not_take() {
       ),
       "`shapes` takes `struct` and `enum` for a type",
     ),
+    (
+      parse_quote!(
+        #[attrix(on = Field, shapes(struct(named), struct(unit)))]
+        struct A {}
+      ),
+      "`struct` is given twice",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field, shapes(enum(not_empty), enum(unit)))]
+        struct A {}
+      ),
+      "`enum` is given twice",
+    ),
   ] {
     let errors = wrong(input);
     assert!(errors.len() == 1 && errors[0].contains(start), "{errors:?}");

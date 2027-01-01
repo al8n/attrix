@@ -53,7 +53,10 @@ impl Used {
     for param in &generics.params {
       match param {
         GenericParam::Lifetime(param) => {
-          if names.lifetimes.contains(&param.lifetime.ident.to_string()) {
+          if names
+            .lifetimes
+            .contains(&param.lifetime.ident.unraw().to_string())
+          {
             used.lifetimes.push(param.lifetime.clone());
           }
         }
@@ -212,19 +215,21 @@ pub fn is_item(ty: &Type, ident: &Ident, generics: &Generics) -> bool {
     return args.is_empty();
   }
   let own = generics.params.iter().map(|param| match param {
-    GenericParam::Lifetime(param) => param.lifetime.to_string(),
+    GenericParam::Lifetime(param) => format!("'{}", param.lifetime.ident.unraw()),
     GenericParam::Type(param) => param.ident.unraw().to_string(),
     GenericParam::Const(param) => param.ident.unraw().to_string(),
   });
   path.ident.unraw() == ident.unraw() && own.eq(args)
 }
 
-/// An argument that may be the name of a parameter. `{ N }` is `N`.
+/// An argument that may be the name of a parameter. `{ N }` is `N`, and `(T)` is `T`.
 fn argument(arg: &GenericArgument) -> String {
   let mut tokens = Vec::new();
   splice(arg.to_token_stream(), &mut tokens);
   if let [TokenTree::Group(group)] = &tokens[..] {
-    tokens = group.stream().into_iter().collect();
+    if group.delimiter() != Delimiter::Bracket {
+      tokens = group.stream().into_iter().collect();
+    }
   }
   let text = tokens.iter().map(|token| match token {
     TokenTree::Ident(ident) => ident.unraw().to_string(),
