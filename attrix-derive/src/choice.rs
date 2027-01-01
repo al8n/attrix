@@ -172,7 +172,7 @@ fn inner(of: &Container, inner: &Container, body: &Body, fields: &Fields) -> Tok
     pub struct #ident #generics #bounds {
       #(#fields,)*
       // Each parameter has to be used, and this variant may not use all.
-      __of: ::core::marker::PhantomData<fn() -> #name #args>,
+      __attrix_of: ::core::marker::PhantomData<fn() -> #name #args>,
     }
     #code
   }
@@ -280,7 +280,7 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
             Self::#variant { #(#names: #locals),* } => {
               let value = #inner {
                 #(#names: ::core::clone::Clone::clone(#locals),)*
-                __of: ::core::marker::PhantomData::<fn() -> Self>,
+                __attrix_of: ::core::marker::PhantomData::<fn() -> Self>,
               };
               #p::write_variant(#entry, &value, out, cx)
             }
@@ -304,7 +304,7 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
       const REQUIRED: bool = #required;
       type Draft = #draft #args;
 
-      fn words_read(draft: &mut Self::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
+      fn words_read(draft: &mut <Self as #krate::Words>::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
         if draft.choice.take(&Self::TABLE, &word, cx) {
           #p::read(
             &Self::TABLE,
@@ -316,11 +316,11 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
         }
       }
 
-      fn words_state(draft: &Self::Draft, name: ::core::option::Option<&str>) -> #p::State {
+      fn words_state(draft: &<Self as #krate::Words>::Draft, name: ::core::option::Option<&str>) -> #p::State {
         #p::state(&Self::TABLE, name, |index| #state_own, |index, name| #state_flat)
       }
 
-      fn words_finish(draft: Self::Draft, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
+      fn words_finish(draft: <Self as #krate::Words>::Draft, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
         let #some(index) = draft.choice.finish(cx) else {
           return #without;
         };

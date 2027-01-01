@@ -280,3 +280,16 @@ fn from_an_attribute() {
   let show = Show::from_attributes(p::Span::call_site(), &item.attrs).expect("right");
   assert!(matches!(show, Show::With(_)));
 }
+
+// Names that the written code has for itself.
+#[derive(Attrix, Clone, Debug)]
+enum Names {
+  Draft { revision: u32 },
+  Entry { __of: u32 },
+}
+
+#[test]
+fn names_that_the_written_code_uses() {
+  same::<One<Names>>("v(draft(revision = 1))", "v(draft(revision = 1))");
+  same::<One<Names>>("v(entry(__of = 2))", "v(entry(__of = 2))");
+}

@@ -23,7 +23,7 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
   let of_variant = of.variant_of.as_ref().map(|_| {
     let (name, (_, args, _)) = (&of.ident, of.generics.split_for_impl());
     let ty = quote!(::core::marker::PhantomData<fn() -> #name #args>);
-    (format_ident!("__of"), ty)
+    (format_ident!("__attrix_of"), ty)
   });
   let fields = own
     .chain(flat)
@@ -141,7 +141,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let more = of
     .variant_of
     .as_ref()
-    .map(|_| quote!(__of: ::core::marker::PhantomData,));
+    .map(|_| quote!(__attrix_of: ::core::marker::PhantomData,));
 
   let nothing = quote!({});
   let read_own = own().map(|(ident, _, ty)| quote!(#ty::value_read(&mut draft.#ident, word, cx)));
@@ -185,7 +185,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
       const REQUIRED: bool = false #(|| #required)*;
       type Draft = #draft #args;
 
-      fn words_read(draft: &mut Self::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
+      fn words_read(draft: &mut <Self as #krate::Words>::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
         #p::read(
           &Self::TABLE,
           word,
@@ -195,11 +195,11 @@ fn words(of: &Container, body: &Body) -> TokenStream {
         )
       }
 
-      fn words_state(draft: &Self::Draft, name: ::core::option::Option<&str>) -> #p::State {
+      fn words_state(draft: &<Self as #krate::Words>::Draft, name: ::core::option::Option<&str>) -> #p::State {
         #p::state(&Self::TABLE, name, |index| #state_own, |index, name| #state_flat)
       }
 
-      fn words_finish(draft: Self::Draft, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
+      fn words_finish(draft: <Self as #krate::Words>::Draft, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
         let state = |name: &str| Self::words_state(&draft, ::core::option::Option::Some(name));
         #p::rules(&Self::TABLE, state, cx);
         #(let #locals = #finished;)*
@@ -282,16 +282,16 @@ pub fn value(of: &Container, short: &TokenStream, name: &TokenStream) -> TokenSt
       const TABLES: () = { let _ = &<Self as #krate::Words>::TABLE; };
       type Draft = #p::Nested<<Self as #krate::Words>::Draft>;
 
-      fn value_read(draft: &mut Self::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
+      fn value_read(draft: &mut <Self as #krate::Value>::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
         draft.read::<Self>(word, <Self as #krate::Value>::MAIN, cx)
       }
 
-      fn value_state(draft: &Self::Draft) -> #p::State {
+      fn value_state(draft: &<Self as #krate::Value>::Draft) -> #p::State {
         draft.state()
       }
 
       fn value_finish(
-        draft: Self::Draft,
+        draft: <Self as #krate::Value>::Draft,
         name: &'static str,
         cx: &mut #krate::Cx,
       ) -> ::core::option::Option<Self> {

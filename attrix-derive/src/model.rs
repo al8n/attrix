@@ -65,7 +65,7 @@ impl Container {
   /// Of the struct that is written for the fields of a variant.
   pub fn variant(&self, ident: &Ident) -> Self {
     Self {
-      ident: Ident::new(&format!("__Attrix{ident}"), mixed(ident.span())),
+      ident: Ident::new(&format!("__AttrixVariant{ident}"), mixed(ident.span())),
       variant_of: Some(format!("{}::{ident}", self.ident)),
       vis: Visibility::Inherited,
       generics: self.generics.clone(),
