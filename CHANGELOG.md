@@ -11,3 +11,6 @@ opens a new, empty `## Unreleased` above it.
 - Tables of words, and a check at compile time that no word is there twice.
 - Reading of attributes through a table: every fault with its place, near names, rules between words,
   words that a layer hides, renames or fixes.
+- Kinds of values: `Arg`, `Func`, `Text`, `Flag`, `Switch`, integers, syntax, `Option`, `Given`, `List`
+  and `Each`, and `kind!` for more.
+- Writing of a group as the words that are read as it, and a fault if there are none.
