@@ -46,6 +46,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `no_empty` | `word()` is refused |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |
 ///
+/// A rule takes `note = ".."` beside its words, `needs(type, note = "the type that it returns")`. It
+/// stands behind the text of the fault: "`fn` needs `type`: the type that it returns". More rules of
+/// one kind are written one after another, each with its note.
+///
 /// # On a field that is a group
 ///
 /// | | |

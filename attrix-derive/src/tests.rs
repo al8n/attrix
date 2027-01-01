@@ -48,6 +48,10 @@ fn words_that_it_does_not_take() {
         f: Flag,
         #[attrix(was(h = "x(y)"))]
         g: Flag,
+        #[attrix(needs(note = "why"))]
+        h: Flag,
+        #[attrix(not_with(a = true))]
+        i: Flag,
       }
     }),
     [
@@ -58,6 +62,8 @@ fn words_that_it_does_not_take() {
       "`A` cannot be flattened into itself",
       "a quoted value is a path; for text, write an expression such as `String::from(\"..\")`",
       "this is a form of the word itself, such as `g(..)`",
+      "`needs` names no word",
+      "`not_with` takes names alone",
     ]
   );
   assert_eq!(

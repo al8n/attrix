@@ -183,6 +183,8 @@ pub struct Rule {
   pub others: &'static [&'static str],
   /// Those of the others that count only if they do not say `= false`.
   pub on: &'static [&'static str],
+  /// What the author says of it, behind the text of the fault. Empty: nothing.
+  pub note: &'static str,
 }
 
 impl Rule {
@@ -193,6 +195,7 @@ impl Rule {
     link: Link::Needs,
     others: &[],
     on: &[],
+    note: "",
   };
 
   /// Whether the rule holds in a context. `None` asks for any.

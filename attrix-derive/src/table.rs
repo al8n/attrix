@@ -129,6 +129,7 @@ impl Container {
         let others = rule.others.iter().map(|(name, _)| &name.text);
         let on = rule.others.iter().filter(|(_, on)| *on);
         let on = on.map(|(name, _)| &name.text);
+        let note = &rule.note;
         quote! {
           #p::Rule {
             word: #word,
@@ -136,6 +137,7 @@ impl Container {
             link: #p::Link::#link,
             others: &[#(#others),*],
             on: &[#(#on),*],
+            note: #note,
           }
         }
       })

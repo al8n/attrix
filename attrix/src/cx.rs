@@ -143,7 +143,17 @@ impl Cx {
       kind,
       inside,
       near,
+      note: "",
     });
+  }
+
+  /// Runs, and gives the faults of it the note of a rule.
+  pub(crate) fn noted(&mut self, note: &'static str, run: impl FnOnce(&mut Self)) {
+    let before = self.faults.len();
+    run(self);
+    for fault in &mut self.faults[before..] {
+      fault.note = note;
+    }
   }
 
   /// A word that is not there, by its group's own name.

@@ -187,6 +187,7 @@ pub struct Fault {
   pub(crate) kind: Kind,
   pub(crate) inside: Vec<String>,
   pub(crate) near: Option<Span>,
+  pub(crate) note: &'static str,
 }
 
 impl Fault {
@@ -215,9 +216,22 @@ impl Fault {
     self.near
   }
 
+  /// The reason or the way out, as the macro's author gives it with the rule that is broken.
+  pub fn note(&self) -> Option<&'static str> {
+    (!self.note.is_empty()).then_some(self.note)
+  }
+
   /// The text, for a front end whose attributes stand between `open` and `close`. In Rust these
   /// are `#[` and `]`, and [`Display`](fmt::Display) writes them.
   pub fn text(&self, open: &str, close: &str) -> String {
+    let text = self.without_note(open, close);
+    match self.note() {
+      Some(note) => format!("{text}: {note}"),
+      None => text,
+    }
+  }
+
+  fn without_note(&self, open: &str, close: &str) -> String {
     let at = || format!("`{open}{}{close}`", self.path());
     match &self.kind {
       Kind::Unknown {

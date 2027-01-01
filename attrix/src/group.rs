@@ -156,7 +156,7 @@ pub fn rules(table: &Table, state: impl Fn(&str) -> State, cx: &mut Cx) {
       State::No => cx.is_tried(&cx.spell(other)),
       there => !(rule.on.contains(&other) && cx.is_off(other, &there)),
     };
-    match rule.link {
+    cx.noted(rule.note, |cx| match rule.link {
       Link::NotWith => {
         for other in rule.others {
           not_with(rule.word, &word, other, &state(other), cx);
@@ -180,7 +180,7 @@ pub fn rules(table: &Table, state: impl Fn(&str) -> State, cx: &mut Cx) {
           needs(rule.word, &word, others, cx);
         }
       }
-    }
+    });
   }
 }
 

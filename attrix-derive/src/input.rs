@@ -147,12 +147,31 @@ pub fn renamed(input: ParseStream<'_>) -> syn::Result<(Name, Name)> {
   Ok((input.parse()?, value(input, Name::parse)?))
 }
 
-/// How a word stands to others: `needs(a, b = true)`, `needs_one_of(a, b)` or `not_with(a, b)`.
+/// How a word stands to others: `needs(a, b = true)`, `needs_one_of(a, b)` or `not_with(a, b)`, each
+/// with `note = ".."` if the author says more of it.
 pub struct Rule {
   /// The name of the link in the table.
   pub link: &'static str,
   /// Each with whether it has to be on.
   pub others: Vec<(Name, bool)>,
+  pub note: String,
+}
+
+enum Part {
+  Word((Name, bool)),
+  Note(LitStr),
+}
+
+fn part(input: ParseStream<'_>) -> syn::Result<Part> {
+  let is_note = input
+    .fork()
+    .parse::<Ident>()
+    .is_ok_and(|word| word == "note");
+  if is_note && input.peek2(Token![=]) && input.peek3(LitStr) {
+    input.parse::<Ident>()?;
+    return value(input, LitStr::parse).map(Part::Note);
+  }
+  needed(input).map(Part::Word)
 }
 
 pub fn rule(word: &Name, input: ParseStream<'_>) -> syn::Result<Rule> {
@@ -161,13 +180,27 @@ pub fn rule(word: &Name, input: ParseStream<'_>) -> syn::Result<Rule> {
     "needs_one_of" => "NeedsOne",
     _ => "NotWith",
   };
-  let mut others = Vec::new();
-  list(input, &mut others, needed)?;
+  let (mut parts, mut others, mut note) = (Vec::new(), Vec::new(), None);
+  list(input, &mut parts, part)?;
+  for part in parts {
+    match part {
+      Part::Word(word) => others.push(word),
+      Part::Note(_) if note.is_some() => {
+        return Err(syn::Error::new(word.span, "`note` is given twice"));
+      }
+      Part::Note(text) => note = Some(text.value()),
+    }
+  }
+  if others.is_empty() {
+    let text = format!("`{}` names no word", word.text);
+    return Err(syn::Error::new(word.span, text));
+  }
   if let ("NotWith", Some((name, _))) = (link, others.iter().find(|(_, on)| *on)) {
     let text = "`not_with` takes names alone";
     return Err(syn::Error::new(name.span, text));
   }
-  Ok(Rule { link, others })
+  let note = note.unwrap_or_default();
+  Ok(Rule { link, others, note })
 }
 
 /// `word` or `word = true`, and whether it is the second
