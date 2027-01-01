@@ -40,7 +40,7 @@ fn words_that_it_does_not_take() {
         #[attrix(needs(a = false))]
         d: Flag,
         #[attrix(flatten)]
-        e: Option<A>,
+        e: A,
         #[attrix(default = "two words")]
         f: Flag,
       }

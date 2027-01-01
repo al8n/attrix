@@ -321,3 +321,21 @@ fn self_is_the_type_of_the_author() {
   assert_eq!((node.limit, child.limit, last.limit), (9, 3, 9));
   assert_eq!(last.name, 7);
 }
+
+mod shared {
+  #[derive(attrix::Attrix, Clone, Debug)]
+  pub struct Options {
+    pub loud: attrix::Flag,
+  }
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Options {
+  #[attrix(flatten)]
+  shared: shared::Options,
+}
+
+#[test]
+fn a_group_of_the_same_name_in_another_module() {
+  assert!(read::<Options>("loud").expect("right").shared.loud.0);
+}
