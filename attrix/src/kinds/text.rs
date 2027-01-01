@@ -9,7 +9,7 @@ use crate::kind;
 /// A string literal, as text.
 ///
 /// For a word whose value is text by nature, such as a name or a message. Say so in the word's
-/// docs, since in quotes any other word takes a path.
+/// docs, since in quotes any other word takes a path. A `String` reads the same and has no span.
 #[derive(Clone)]
 pub struct Text(LitStr);
 

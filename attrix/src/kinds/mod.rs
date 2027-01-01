@@ -1,11 +1,13 @@
 //! The kinds of values that attrix has itself.
 
 mod arg;
+mod collect;
 mod each;
 mod flag;
 mod given;
 mod list;
 mod number;
+mod plain;
 mod syntax;
 mod text;
 

@@ -505,7 +505,14 @@ pub fn value(name: &'static str, tokens: TokenStream, out: &mut Writer, cx: &mut
 }
 
 /// Writes the entries of a list, each of which has to fit behind a `=`.
-pub(crate) fn list<V: Value>(name: &'static str, values: &[V], out: &mut Writer, cx: &mut Cx) {
+/// `sorted`: in the order of what is written, for values that have none.
+pub(crate) fn list<'v, V: Value + 'v>(
+  name: &'static str,
+  values: impl IntoIterator<Item = &'v V>,
+  sorted: bool,
+  out: &mut Writer,
+  cx: &mut Cx,
+) {
   let mut all: Vec<TokenStream> = Vec::new();
   for value in values {
     let before = cx.faults().len();
@@ -520,6 +527,9 @@ pub(crate) fn list<V: Value>(name: &'static str, values: &[V], out: &mut Writer,
       fault(Kind::Twice { word: text }, cx);
     }
     all.push(tokens);
+  }
+  if sorted {
+    all.sort_by_cached_key(ToString::to_string);
   }
   match &mut all[..] {
     [] => {}

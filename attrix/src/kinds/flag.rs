@@ -12,7 +12,7 @@ use crate::{
   write::Writer,
 };
 
-/// The word alone: whether it is written.
+/// The word alone: whether it is written. Where `x = true` has to be said, take `bool`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Flag(pub bool);
 
