@@ -145,7 +145,8 @@ fn fix<G: Words>(
 /// Checks the rules between the words of a group, by its own names. A word that a layer above gave
 /// counts as written, and is not named.
 pub fn rules(table: &Table, state: impl Fn(&str) -> State, cx: &mut Cx) {
-  for rule in table.rules {
+  let context = cx.context();
+  for rule in table.rules.iter().filter(|rule| rule.is_in(Some(context))) {
     let word = state(rule.word);
     if word == State::No {
       continue;

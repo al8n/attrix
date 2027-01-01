@@ -161,8 +161,18 @@ pub enum Link {
 #[derive(Clone, Copy, Debug)]
 pub struct Rule {
   pub word: &'static str,
+  /// The contexts that the word is there in, as its entry has them. Another entry may have the
+  /// same name in the others.
+  pub only: &'static [&'static str],
   pub link: Link,
   pub others: &'static [&'static str],
+}
+
+impl Rule {
+  /// Whether the rule holds in a context. `None` asks for any.
+  pub(crate) fn is_in(&self, context: Option<&str>) -> bool {
+    self.only.is_empty() || context.is_none_or(|context| self.only.contains(&context))
+  }
 }
 
 /// Gives the table of another group. A function, since two groups may name each other, and two

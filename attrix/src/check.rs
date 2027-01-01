@@ -80,6 +80,8 @@ struct Side {
 #[derive(Clone, Copy)]
 struct Pair {
   word: Side,
+  /// The contexts of the rule. Empty: all of them.
+  only: &'static [&'static str],
   link: Link,
   other: Side,
 }
@@ -107,6 +109,7 @@ impl All {
     };
     let pair = Pair {
       word: SIDE,
+      only: &[],
       link: Link::Needs,
       other: SIDE,
     };
@@ -423,6 +426,12 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
 /// A rule of a group as the layer above has it, if it can still be broken there.
 #[track_caller]
 const fn seen_from_above(table: &Table, group: &Group, mut pair: Pair) -> Option<Pair> {
+  if let Some(context) = group.context {
+    if !pair.only.is_empty() && !is_in(context, pair.only) {
+      return None;
+    }
+    pair.only = &[];
+  }
   let hidden = pair.other.fixed.is_none() && is_in(pair.other.name, group.hide);
   if pair.word.fixed.is_none() && is_in(pair.word.name, group.hide) {
     return None;
@@ -520,6 +529,7 @@ const fn add_rules(all: &mut All, table: &Table) {
         table,
         Pair {
           word,
+          only: rule.only,
           link: rule.link,
           other,
         },

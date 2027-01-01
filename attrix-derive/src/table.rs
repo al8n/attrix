@@ -104,13 +104,13 @@ impl Container {
         (quote!(NeedsOn), names(on)),
         (quote!(NotWith), own.not_with.clone()),
       ];
-      let (p, word) = (self.hidden(), own.name.text.clone());
+      let (p, word, only) = (self.hidden(), own.name.text.clone(), texts(&own.only));
       all
         .into_iter()
         .filter(|(_, others)| !others.is_empty())
         .map(move |(link, others)| {
           let others = texts(&others);
-          quote!(#p::Rule { word: #word, link: #p::Link::#link, others: #others })
+          quote!(#p::Rule { word: #word, only: #only, link: #p::Link::#link, others: #others })
         })
     });
     let rules: Vec<_> = rules.collect();

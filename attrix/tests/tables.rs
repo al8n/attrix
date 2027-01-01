@@ -53,16 +53,19 @@ const CONV: Table = Table {
   rules: &[
     Rule {
       word: "into",
+      only: &[],
       link: Link::NotWith,
       others: &["fn"],
     },
     Rule {
       word: "try",
+      only: &[],
       link: Link::Needs,
       others: &["fn"],
     },
     Rule {
       word: "error",
+      only: &[],
       link: Link::NeedsOn,
       others: &["try"],
     },
@@ -314,6 +317,7 @@ fn words_of_different_contexts_may_share_a_name() {
 fn a_rule_or_a_key_that_names_no_word() {
   const RULES: &[Rule] = &[Rule {
     word: "skip",
+    only: &[],
     link: Link::Needs,
     others: &["vs"],
   }];
@@ -327,6 +331,7 @@ fn a_rule_or_a_key_that_names_no_word() {
   );
   const GHOST: &[Rule] = &[Rule {
     word: "ghost",
+    only: &[],
     link: Link::Needs,
     others: &["skip"],
   }];
