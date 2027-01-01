@@ -3,8 +3,8 @@
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
-  DeriveInput, Field, Fields, FieldsNamed, GenericParam, Generics, Type, Visibility, WhereClause,
-  spanned::Spanned,
+  DeriveInput, Field, Fields, FieldsNamed, GenericParam, Generics, LitStr, Type, Visibility,
+  WhereClause, spanned::Spanned,
 };
 
 use crate::{
@@ -273,7 +273,8 @@ fn ways_in(of: &Container, on: &Type, name: &str) -> TokenStream {
 /// The group of the words, with the parameters that these name: its type, and its code.
 fn beside(of: &Container, words: &[(Ident, Field)]) -> syn::Result<(TokenStream, TokenStream)> {
   let all = words.iter().map(|(_, field)| field.to_token_stream());
-  let generics = named_in(all.collect(), &of.generics);
+  let others = of.elsewhere.iter().map(|(ty, _)| ty.to_token_stream());
+  let generics = named_in(all.chain(others).collect(), of);
   let group = of.beside(generics);
   let fields = words.iter().map(|(_, field)| field.clone()).collect();
   let fields = Fields::Named(FieldsNamed {
@@ -304,7 +305,8 @@ fn beside(of: &Container, words: &[(Ident, Field)]) -> syn::Result<(TokenStream,
 }
 
 /// The parameters that the tokens name, and those that these need.
-fn named_in(tokens: TokenStream, generics: &Generics) -> Generics {
+fn named_in(tokens: TokenStream, of: &Container) -> Generics {
+  let generics = &of.generics;
   let name = |param: &GenericParam| match param {
     GenericParam::Lifetime(param) => param.lifetime.to_string(),
     GenericParam::Type(param) => param.ident.to_string(),
@@ -318,7 +320,11 @@ fn named_in(tokens: TokenStream, generics: &Generics) -> Generics {
     bounds.flat_map(|bounds| &bounds.predicates)
   };
   while let Some(tokens) = more.pop() {
-    let there = names(tokens);
+    let mut there = names(tokens);
+    // In a text it is not put in yet.
+    if there.iter().any(|name| name == "Self") {
+      there.extend(names(of.own_self.clone()));
+    }
     for (i, param) in generics.params.iter().enumerate() {
       if kept[i] || !there.contains(&all[i]) {
         continue;
@@ -351,7 +357,7 @@ fn named_in(tokens: TokenStream, generics: &Generics) -> Generics {
   }
 }
 
-/// Every name and every lifetime in the tokens.
+/// Every name and every lifetime in the tokens, and in the texts among them, which may be paths.
 fn names(tokens: TokenStream) -> Vec<String> {
   let (mut all, mut is_lifetime) = (Vec::new(), false);
   for token in tokens {
@@ -359,6 +365,11 @@ fn names(tokens: TokenStream) -> Vec<String> {
       TokenTree::Group(group) => all.extend(names(group.stream())),
       TokenTree::Ident(ident) if is_lifetime => all.push(format!("'{ident}")),
       TokenTree::Ident(ident) => all.push(ident.to_string()),
+      TokenTree::Literal(text) => {
+        let text = syn::parse2(text.to_token_stream()).ok();
+        let inside = text.and_then(|text: LitStr| text.parse().ok());
+        all.extend(inside.map(names).unwrap_or_default());
+      }
       _ => {}
     }
     is_lifetime = matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '\'');

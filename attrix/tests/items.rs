@@ -530,6 +530,53 @@ fn a_struct_with_parameters() {
   assert!(matches!(all.body, Body::Struct(fields) if fields.all[0].0 == "a"));
 }
 
+/// The words name `N` in a text alone, and each parameter by way of `Self`.
+#[derive(Attrix)]
+#[attrix(name = view, on = DeriveInput)]
+struct Limited<F: Take<syn::Field>, const N: usize> {
+  #[attrix(item)]
+  fields: Fields<F>,
+  #[attrix(default = "Self::default_limit")]
+  limit: usize,
+  #[attrix(default = Self::default_limit() + 1)]
+  more: usize,
+}
+
+impl<F: Take<syn::Field>, const N: usize> Limited<F, N> {
+  fn default_limit() -> usize {
+    N
+  }
+}
+
+/// The struct names `W` for its `elsewhere` alone.
+#[derive(Attrix)]
+#[attrix(name = view, on = syn::Field, elsewhere(Around<W> = "a type"))]
+struct Inner<W: attrix::Value> {
+  #[attrix(item)]
+  ty: Type,
+  #[attrix(skip)]
+  word: std::marker::PhantomData<fn() -> W>,
+}
+
+#[derive(Attrix, Clone)]
+struct Around<W: attrix::Value> {
+  limit: Option<W>,
+}
+
+#[test]
+fn parameters_that_the_words_need_in_another_way() {
+  let item = parse_quote!(
+    struct A {
+      a: u8,
+    }
+  );
+  let all = Limited::<Ident2, 7>::from_item(&item).unwrap_or_else(|error| panic!("{error}"));
+  assert_eq!((all.limit, all.more, all.fields.len()), (7, 8, 1));
+  let field = parse_quote!(#[view(limit = 3)] a: u8);
+  let error = Inner::<u8>::from_item(&field).map(|_| ()).map_err(texts);
+  assert_eq!(error, Err(vec!["`limit` is for a type".to_owned()]));
+}
+
 /// An author's own part.
 struct Ident2(Ident);
 

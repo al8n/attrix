@@ -53,7 +53,8 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
 }
 
 /// The struct that is written beside the author's, with `code` for it. Each parameter has to be used,
-/// and its fields may not use all, so that it has one more of the type `marker`.
+/// and its fields may not use all, so that it has one more of the type `marker`. Its `Clone` is written
+/// out, since a derive asks for it of each parameter, also of one that no field holds.
 pub fn hidden_struct(
   of: &Container,
   fields: &Fields,
@@ -62,16 +63,22 @@ pub fn hidden_struct(
 ) -> TokenStream {
   // With the defaults, which the check of the table leaves to the compiler.
   let (ident, generics) = (&of.ident, &of.generics);
-  let (_, _, bounds) = generics.split_for_impl();
-  let fields = fields.iter().map(|field| {
-    let (ident, ty) = (&field.ident, &field.ty);
-    quote!(#ident: #ty)
-  });
+  let (impl_generics, args, bounds) = generics.split_for_impl();
+  let (names, types): (Vec<_>, Vec<_>) = fields.iter().map(|one| (&one.ident, &one.ty)).unzip();
   quote! {
-    #[derive(::core::clone::Clone)]
     pub struct #ident #generics #bounds {
-      #(#fields,)*
+      #(#names: #types,)*
       __attrix_of: ::core::marker::PhantomData<#marker>,
+    }
+
+    #[automatically_derived]
+    impl #impl_generics ::core::clone::Clone for #ident #args #bounds {
+      fn clone(&self) -> Self {
+        Self {
+          #(#names: ::core::clone::Clone::clone(&self.#names),)*
+          __attrix_of: ::core::marker::PhantomData,
+        }
+      }
     }
     #code
   }
