@@ -43,6 +43,9 @@ impl Container {
     if own.no_eq {
       some.extend(quote!(no_eq: true,));
     }
+    if own.no_alone {
+      some.extend(quote!(no_alone: true,));
+    }
     if own.no_empty {
       some.extend(quote!(no_empty: true,));
     }
@@ -74,6 +77,9 @@ impl Container {
     let mut entry = quote_spanned!(mixed(ty.span())=> #p::Entry::of::<#ty>(#name));
     if own.join {
       entry.extend(quote_spanned!(mixed(ty.span())=> .joined::<#ty>()));
+    }
+    if own.allow_same {
+      entry.extend(quote_spanned!(mixed(ty.span())=> .same::<#ty>()));
     }
     match some.is_empty() {
       true => entry,

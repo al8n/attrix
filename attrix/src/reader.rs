@@ -40,6 +40,7 @@ pub(crate) fn values(word: &str, input: ParseStream<'_>, cx: &mut Cx, take: Take
         state,
         form: Form::Eq(input),
         joins: false,
+        same: false,
       },
       cx,
     );
@@ -108,6 +109,7 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
       state,
       form,
       joins: false,
+      same: false,
     }
   };
   if is_eq {

@@ -318,6 +318,17 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
       .push(" has none")
       .panic();
   }
+  let has_other = has_eq && !own.no_eq || own.forms.has(Forms::PAREN);
+  if own.no_alone && !(own.forms.has(Forms::ALONE) && has_other) {
+    let text = Text::new()
+      .tick(table.of)
+      .push(": `no_alone` is for a word");
+    text
+      .push(" that can stand alone and has another form, and ")
+      .tick(own.name)
+      .push(" has not both")
+      .panic();
+  }
   let (required, only) = (own.required, own.only);
   all.add(
     table,

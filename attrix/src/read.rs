@@ -35,6 +35,8 @@ pub struct Word<'a> {
   pub form: Form<'a>,
   /// What is read of it joins what was read of it before.
   pub joins: bool,
+  /// What is read of it may equal what was read of it before.
+  pub same: bool,
 }
 
 impl<'a> Word<'a> {

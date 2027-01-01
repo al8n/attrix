@@ -95,7 +95,9 @@ pub struct Own {
   pub only: Vec<Name>,
   pub feature: Option<String>,
   pub no_eq: bool,
+  pub no_alone: bool,
   pub no_empty: bool,
+  pub allow_same: bool,
   pub join: bool,
   pub doc: String,
 }
@@ -127,7 +129,9 @@ pub struct Words {
   only: Vec<Name>,
   feature: Option<String>,
   no_eq: Option<()>,
+  no_alone: Option<()>,
   no_empty: Option<()>,
+  allow_same: Option<()>,
   join: Option<()>,
   flatten: Option<()>,
   context: Option<Name>,
@@ -181,6 +185,8 @@ impl Words {
       "only" => input::list(input, &mut self.only, Name::parse),
       "feature" => input::once(&mut self.feature, word, input::value(input, input::text)?),
       "no_eq" => input::once(&mut self.no_eq, word, ()),
+      "no_alone" => input::once(&mut self.no_alone, word, ()),
+      "allow_same" => input::once(&mut self.allow_same, word, ()),
       "no_empty" => input::once(&mut self.no_empty, word, ()),
       "join" => input::once(&mut self.join, word, ()),
       "flatten" => {
@@ -201,7 +207,7 @@ impl Words {
       _ => Err(input::unknown(
         word,
         "`name`, `was`, `default`, `main`, `needs`, `needs_one_of`, `not_with`, `only`, `feature`, `no_eq`, \
-         `no_empty`, `join`, `flatten`, \
+         `no_alone`, `no_empty`, `join`, `allow_same`, `flatten`, \
          `hide`, `rename`, `fix`",
       )),
     }
@@ -284,7 +290,9 @@ impl Words {
       only: self.only,
       feature: self.feature,
       no_eq: self.no_eq.is_some(),
+      no_alone: self.no_alone.is_some(),
       no_empty: self.no_empty.is_some(),
+      allow_same: self.allow_same.is_some(),
       join: self.join.is_some(),
       doc,
     })

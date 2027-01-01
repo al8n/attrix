@@ -27,7 +27,8 @@ pub fn read(
 ) {
   match table.step(word.name, Some(cx.context())) {
     Some(Step::Own(index)) => {
-      word.joins = table.own[index].joins;
+      let entry = &table.own[index];
+      (word.joins, word.same) = (entry.joins, entry.same);
       own(index, word, cx);
     }
     Some(Step::Group(index, name)) => {
@@ -115,6 +116,7 @@ fn fix<G: Words>(
         state: State::Fixed,
         form,
         joins: false,
+        same: false,
       };
       cx.through(group, |cx| G::words_read(draft, word, cx));
       if !input.is_empty() {

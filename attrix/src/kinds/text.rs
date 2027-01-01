@@ -42,8 +42,13 @@ impl std::fmt::Debug for Text {
   }
 }
 
-kind!(Text, |input| whole(input.parse()?).map(Text), |text| text
-  .to_token_stream());
+impl syn::parse::Parse for Text {
+  fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+    whole(input.parse()?).map(Self)
+  }
+}
+
+kind!(Text, |input| input.parse(), |text| text.to_token_stream());
 
 /// `"copy"const` is one literal to the compiler, with a suffix.
 pub(crate) fn whole(lit: LitStr) -> syn::Result<LitStr> {

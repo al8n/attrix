@@ -15,6 +15,8 @@ use crate::{
 /// If the group names a `key`, two entries whose key is written in the same way are refused. An
 /// entry without its key is like no other.
 ///
+/// `#[attrix(allow_same)]` on the field allows two of one key.
+///
 /// On a field with `#[attrix(join)]` the entries without a key are read as one, and those with a key
 /// stand for themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +34,7 @@ pub struct Entries<D> {
   all: Vec<D>,
   /// The one that another entry without a key joins.
   open: Option<usize>,
+  same: bool,
 }
 
 impl<D> Default for Entries<D> {
@@ -39,6 +42,7 @@ impl<D> Default for Entries<D> {
     Self {
       all: Vec::new(),
       open: None,
+      same: false,
     }
   }
 }
@@ -65,6 +69,7 @@ impl<G: Words + Value> Value for Each<G> {
   type Draft = Entries<<G as Value>::Draft>;
 
   fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    draft.same = word.same;
     if word.joins && !has_key::<G>(&word) {
       if let Some(open) = draft.open {
         return G::value_read(&mut draft.all[open], word, cx);
@@ -89,14 +94,14 @@ impl<G: Words + Value> Value for Each<G> {
   }
 
   fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
-    let (mut all, mut keys) = (Vec::new(), Vec::new());
+    let (mut all, mut keys, same) = (Vec::new(), Vec::new(), draft.same);
     for one in draft.all {
       let state = G::value_state(&one);
       let Some(value) = G::value_finish(one, name, cx) else {
         continue;
       };
       keys.push(write::key(&value, cx));
-      if let Some(word) = same_key(&keys, all.len()).cloned() {
+      if let Some(word) = same_key(&keys, all.len()).filter(|_| !same).cloned() {
         let place = state.at().cloned().unwrap_or_else(|| cx.here());
         cx.fault(&place, Part::Value, Kind::Twice { word });
       }
@@ -109,7 +114,7 @@ impl<G: Words + Value> Value for Each<G> {
     let mut keys = Vec::new();
     for (i, one) in self.0.iter().enumerate() {
       keys.push(write::key(one, cx));
-      if let Some(word) = same_key(&keys, i).cloned() {
+      if let Some(word) = same_key(&keys, i).filter(|_| !out.same).cloned() {
         let here = cx.here();
         cx.fault(&here, Part::Value, Kind::Twice { word });
       }

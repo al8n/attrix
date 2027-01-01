@@ -143,10 +143,21 @@ struct Called {
 }
 
 #[derive(Attrix, Clone, Debug)]
+#[attrix(contexts(on_item = "any item", on_list = "the whole list"))]
+struct Flat {
+  #[attrix(only(on_item))]
+  flat: Flag,
+}
+
+#[derive(Attrix, Clone, Debug)]
 #[attrix(name = x, contexts(on_item = "an item", on_list = "a list"))]
 struct Outer {
   entry: Option<Entry>,
   each: Each<Entry>,
+  #[attrix(flatten)]
+  flat: Option<Flat>,
+  #[attrix(allow_same)]
+  get: Each<Getter>,
   called: Option<Called>,
   #[attrix(only(on_item))]
   last: Flag,
@@ -154,7 +165,7 @@ struct Outer {
 
 #[test]
 fn a_nested_group_has_the_contexts_of_its_word() {
-  let text = "entry(named = a), each(named = b), called(named = c), last";
+  let text = "entry(named = a), each(named = b), called(named = c), last, flat, get(name = a), get(name = a)";
   let read = |context| {
     let mut cx = Cx::new(context);
     let at = proc_macro2::Span::call_site();
@@ -171,6 +182,7 @@ fn a_nested_group_has_the_contexts_of_its_word() {
       only("named", "an item"),
       only("named", "one item"),
       only("last", "an item"),
+      only("flat", "any item"),
     ]
   );
 }

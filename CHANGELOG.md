@@ -24,3 +24,4 @@ opens a new, empty `## Unreleased` above it.
 - `no_eq` and `no_empty` refuse a form of a word, and `was` names the form to write now.
 - A flattened group may stand in a `Box`, and a group in a word may call the contexts by names of its
   own.
+- `no_alone`, and `allow_same` for a `List` or an `Each` in which the same may stand twice.

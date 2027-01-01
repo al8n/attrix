@@ -100,6 +100,7 @@ pub(crate) fn short<G: Words>(draft: &mut G::Draft, word: &Word<'_>, cx: &mut Cx
       state: word.state.clone(),
       form: Form::Alone,
       joins: false,
+      same: false,
     };
     G::words_read(draft, alone, cx);
   }

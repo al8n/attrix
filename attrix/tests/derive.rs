@@ -406,6 +406,10 @@ struct Forms {
   reserved: List<u32>,
   #[attrix(no_eq)]
   row: Option<Row>,
+  #[attrix(no_alone, no_empty)]
+  more: Option<shared::Options>,
+  #[attrix(allow_same)]
+  bound: List<Type>,
 }
 
 #[test]
@@ -421,6 +425,10 @@ fn forms_that_the_author_refuses() {
     let forms = read::<Forms>(text).expect("right");
     assert_eq!(write(&forms).as_deref(), Ok(short));
   }
+  let twice = read::<Forms>("bound = A, bound(B, A)").expect("right");
+  assert_eq!(write(&twice).as_deref(), Ok("bound (A , B , A)"));
+  assert_eq!(faults::<Forms>("more"), ["write `more(..)`"]);
+  assert!(read::<Forms>("more(loud)").is_ok());
   assert_eq!(faults::<Forms>("skip()"), ["`skip()` names nothing"]);
   assert_eq!(faults::<Forms>("reserved = 3"), ["write `reserved(..)`"]);
   assert_eq!(faults::<Forms>("row = false"), ["write `row` or `row(..)`"]);

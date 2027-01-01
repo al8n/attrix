@@ -13,7 +13,7 @@ use crate::{
 /// `word = a`, which may be repeated, and `word(a, b)`. Both may stand together.
 ///
 /// The same entry twice is refused. Two entries are the same if they are written in the same way,
-/// so `a::B` and `B` are two.
+/// so `a::B` and `B` are two. `#[attrix(allow_same)]` on the field allows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct List<T>(pub Vec<T>);
 
@@ -29,6 +29,7 @@ pub struct Entries<T> {
   list: Vec<(T, String)>,
   state: State,
   reads: u16,
+  same: bool,
 }
 
 impl<T> Default for Entries<T> {
@@ -37,6 +38,7 @@ impl<T> Default for Entries<T> {
       list: Vec::new(),
       state: State::No,
       reads: 0,
+      same: false,
     }
   }
 }
@@ -54,7 +56,7 @@ impl<T: Value> Entries<T> {
       .unheard(|cx| write::entry("", &value, cx))
       .unwrap_or_default()
       .to_string();
-    if self.list.iter().any(|(_, old)| *old == text) {
+    if !self.same && self.list.iter().any(|(_, old)| *old == text) {
       cx.fault(&place, Part::Value, Kind::Twice { word: text.clone() });
     }
     self.list.push((value, text));
@@ -76,6 +78,7 @@ impl<T: Value> Value for List<T> {
 
   fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
     draft.state = std::mem::take(&mut draft.state).first(word.state.clone());
+    draft.same = word.same;
     draft.reads = draft.reads.saturating_add(1);
     match word.form {
       Form::Paren(input) if input.is_empty() => {

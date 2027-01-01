@@ -59,10 +59,14 @@ pub struct Entry {
   pub feature: Option<Feature>,
   /// The user does not write `word = ..`, which the type could read.
   pub no_eq: bool,
+  /// `word` alone is refused.
+  pub no_alone: bool,
   /// `word()` is refused.
   pub no_empty: bool,
   /// Several of it are read as one.
   pub joins: bool,
+  /// The same value, or the same key, may stand there twice.
+  pub same: bool,
   /// The contexts that have the word. Empty: all of them.
   pub only: &'static [&'static str],
   pub doc: &'static str,
@@ -78,8 +82,10 @@ impl Entry {
       was: &[],
       feature: None,
       no_eq: false,
+      no_alone: false,
       no_empty: false,
       joins: false,
+      same: false,
       only: &[],
       doc: "",
     }
@@ -98,12 +104,26 @@ impl Entry {
     }
   }
 
+  /// The same for a word that may hold equal values.
+  #[track_caller]
+  pub const fn same<V: Value>(self) -> Self {
+    assert!(
+      V::REPEATS,
+      "`allow_same` is for a word that holds several, as `List` or as `Each`"
+    );
+    Self { same: true, ..self }
+  }
+
   /// The forms that the user may write.
   pub(crate) fn takes(&self) -> Forms {
-    match self.no_eq {
-      true => Forms(self.forms.0 & !Forms::EQ.0),
-      false => self.forms,
+    let mut forms = self.forms.0;
+    if self.no_eq {
+      forms &= !Forms::EQ.0;
     }
+    if self.no_alone {
+      forms &= !Forms::ALONE.0;
+    }
+    Forms(forms)
   }
 
   /// Whether the word is there in a context. `None` asks for any.
@@ -297,7 +317,8 @@ impl Table {
     self.groups.iter().find_map(|group| {
       let name = group.inner(name)?;
       group.table.entry(name, None)?;
-      let own = group.context.map(|_| group.table.contexts);
+      let names = group.context.is_some() || !group.table.contexts.is_empty();
+      let own = names.then_some(group.table.contexts);
       group.table.contexts_at(name).or(own)
     })
   }

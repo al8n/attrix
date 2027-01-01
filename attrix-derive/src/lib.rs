@@ -44,6 +44,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `only(on_field)` | the contexts that have the word |
 /// | `join` | the word may stand several times, and all of them are one: `x(a), x(b)` is `x(a, b)`. It holds a group; of an `Each`, the entries with a key stand for themselves |
 /// | `no_eq` | the word is not written as `word = ..`, and a list with one entry is `word(a)` |
+/// | `allow_same` | the same value of a `List`, or the same key of an `Each`, may stand there twice |
+/// | `no_alone` | `word` without anything behind it is refused |
 /// | `no_empty` | `word()` is refused |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |
 ///
@@ -76,7 +78,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `#[attrix(flatten)] Of(T)` | the words of the group `T`, without one for the variant |
 ///
 /// A word is the variant's name in snake case. A variant takes `name`, `was`, `only`, `feature`,
-/// `no_eq` and `no_empty`, as a field does, or what a flattened group takes. `default` is for one without a value, which is
+/// `no_eq`, `no_alone`, `no_empty` and `allow_same`, as a field does, or what a flattened group takes. `default` is for one without a value, which is
 /// then the one that nobody has to write. On the enum stand the words that a struct has.
 #[proc_macro_derive(Attrix, attributes(attrix))]
 pub fn attrix(input: proc_macro::TokenStream) -> proc_macro::TokenStream {

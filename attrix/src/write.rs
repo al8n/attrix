@@ -55,6 +55,8 @@ pub struct Writer {
   no_eq: bool,
   /// Several of the word that is written would be read as one.
   pub(crate) joins: bool,
+  /// What it holds may be the same twice.
+  pub(crate) same: bool,
 }
 
 impl Writer {
@@ -225,11 +227,12 @@ pub fn word<V: Value>(
   let mut written = Writer {
     no_eq: entry.no_eq,
     joins: entry.joins,
+    same: entry.same,
     ..Writer::default()
   };
   value.value_write(entry.name, &mut written, cx);
   let is_refused = |item: &Item| match &item.tail {
-    Tail::Alone => false,
+    Tail::Alone => entry.no_alone,
     Tail::Eq(_) => entry.no_eq,
     Tail::Paren(all) => entry.no_empty && all.is_empty(),
   };
@@ -240,6 +243,7 @@ pub fn word<V: Value>(
     let mut without = Writer {
       no_eq: entry.no_eq,
       joins: entry.joins,
+      same: entry.same,
       ..Writer::default()
     };
     cx.unheard(|cx| default.value_write(entry.name, &mut without, cx));
@@ -462,7 +466,7 @@ pub(crate) fn list<V: Value>(name: &'static str, values: &[V], out: &mut Writer,
       continue;
     };
     let text = tokens.to_string();
-    if all.iter().any(|old| old.to_string() == text) {
+    if !out.same && all.iter().any(|old| old.to_string() == text) {
       fault(Kind::Twice { word: text }, cx);
     }
     all.push(tokens);
