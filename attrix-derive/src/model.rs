@@ -411,7 +411,16 @@ impl Body {
       let text = "two fields are `main`, and `= value` can only set one";
       return Err(syn::Error::new(second.name.span, text));
     }
-    Ok(Self { own, flat })
+    if let (Some(_), Some((_, main))) = (&of.eq, own.iter().find(|(_, own)| own.main)) {
+      let text = "`= value` is read by the function of `eq`, and sets no field";
+      return Err(syn::Error::new(main.name.span, text));
+    }
+    Ok(Self {
+      skipped,
+      own,
+      flat,
+      rest,
+    })
   }
 
   fn field(of: &Container, itself: &Ident, field: &Field) -> syn::Result<(Ident, One)> {

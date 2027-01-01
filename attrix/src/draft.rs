@@ -66,7 +66,7 @@ impl<T> Slot<T> {
   }
 }
 
-fn twice(word: &Word<'_>, first: &State, cx: &mut Cx) {
+pub(crate) fn twice(word: &Word<'_>, first: &State, cx: &mut Cx) {
   let (place, word) = (word.place(cx), word.written.to_owned());
   cx.fault_twice(&place, first.at(), Kind::Twice { word });
 }

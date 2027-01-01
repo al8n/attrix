@@ -261,18 +261,39 @@ fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
 pub fn value(of: &Container, short: &TokenStream, name: &TokenStream, joins: bool) -> TokenStream {
   let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
   let (generics, args, bounds) = of.generics.split_for_impl();
+  let draft = quote!(<Self as #krate::Words>::Draft);
+  let (draft, more, by, finish, write) = match of.short() {
+    Some((alone, eq)) => {
+      let alone_form = of.alone.as_ref().map(|_| quote!(.or(#p::Forms::ALONE)));
+      let eq_form = of.eq.as_ref().map(|_| quote!(.or(#p::Forms::EQ)));
+      (
+        quote!(#p::Short<#draft, Self>),
+        quote!(#alone_form #eq_form),
+        quote!(draft.read(word, <Self as #krate::Value>::MAIN, cx, #alone, #eq)),
+        quote!(draft.finish(name, cx)),
+        quote!(#p::write_short(name, self, #alone, #eq, out, cx)),
+      )
+    }
+    None => (
+      quote!(#p::Nested<#draft>),
+      TokenStream::new(),
+      quote!(draft.read::<Self>(word, <Self as #krate::Value>::MAIN, cx)),
+      quote!(draft.finish::<Self>(name, cx)),
+      quote!(#p::write_nested(name, self, out, cx)),
+    ),
+  };
   quote! {
     #[automatically_derived]
     impl #generics #krate::Value for #ident #args #bounds {
-      const FORMS: #p::Forms = #p::Forms::of_group(<Self as #krate::Words>::REQUIRED, #short);
+      const FORMS: #p::Forms = #p::Forms::of_group(<Self as #krate::Words>::REQUIRED, #short) #more;
       const MAIN: ::core::option::Option<&'static str> = #name;
       const INSIDE: ::core::option::Option<#p::OtherTable> = ::core::option::Option::Some(#p::table_of::<Self>);
       const JOINS: bool = #joins;
       const TABLES: () = { let _ = &<Self as #krate::Words>::TABLE; };
-      type Draft = #p::Nested<<Self as #krate::Words>::Draft>;
+      type Draft = #draft;
 
       fn value_read(draft: &mut <Self as #krate::Value>::Draft, word: #p::Word<'_>, cx: &mut #krate::Cx) {
-        draft.read::<Self>(word, <Self as #krate::Value>::MAIN, cx)
+        #by
       }
 
       fn value_state(draft: &<Self as #krate::Value>::Draft) -> #p::State {
@@ -284,11 +305,11 @@ pub fn value(of: &Container, short: &TokenStream, name: &TokenStream, joins: boo
         name: &'static str,
         cx: &mut #krate::Cx,
       ) -> ::core::option::Option<Self> {
-        draft.finish::<Self>(name, cx)
+        #finish
       }
 
       fn value_write(&self, name: &'static str, out: &mut #p::Writer, cx: &mut #krate::Cx) {
-        #p::write_nested(name, self, out, cx)
+        #write
       }
     }
   }

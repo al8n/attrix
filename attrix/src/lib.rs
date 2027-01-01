@@ -21,6 +21,8 @@ mod place;
 mod read;
 mod reader;
 #[allow(missing_docs)]
+mod short;
+#[allow(missing_docs)]
 mod table;
 #[allow(missing_docs)]
 mod through;
@@ -49,6 +51,7 @@ pub mod __private {
     group::{finish_group, finish_group_or, finish_or, read, rules, state, table_of},
     place::State,
     read::{Form, Word},
+    short::{Short, write_short},
     table::{Entry, Feature, Forms, Group, Link, OtherTable, Rule, Step, Table},
     through::{Raw, With, finish_map, write_no_word, write_none},
     write::{

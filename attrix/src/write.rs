@@ -472,16 +472,32 @@ pub fn group_or<G: Words>(
 
 /// Writes a group that is the value of a word.
 pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer, cx: &mut Cx) {
+  let inner = inner(name, value, cx);
+  shortest::<G>(name, &inner, true, true, out);
+}
+
+/// The words in the parentheses of `name(..)`.
+pub(crate) fn inner<G: Words>(name: &'static str, value: &G, cx: &mut Cx) -> Writer {
   let (word, here) = (cx.spell(name), cx.here());
   cx.open(&word, here);
   let mut inner = Writer::default();
   let table = table_of::<G>();
   cx.inside(table, |cx| value.words_write(&mut inner, cx));
   cx.close();
-  let inner = inner.settle(table, cx);
-  let takes_eq = G::FORMS.has(Forms::EQ) && !out.no_eq;
+  inner.settle(table, cx)
+}
+
+/// Writes them in the shortest form. `alone` and `eq`: whether these forms say what the words say.
+pub(crate) fn shortest<G: Words + Value>(
+  name: &'static str,
+  inner: &Writer,
+  alone: bool,
+  eq: bool,
+  out: &mut Writer,
+) {
+  let takes_eq = eq && G::FORMS.has(Forms::EQ) && !out.no_eq;
   match &inner.items[..] {
-    [] if G::FORMS.has(Forms::ALONE) && !out.no_alone => out.alone(name),
+    [] if alone && G::FORMS.has(Forms::ALONE) && !out.no_alone => out.alone(name),
     [
       Item {
         name: main,
