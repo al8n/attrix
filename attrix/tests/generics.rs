@@ -273,3 +273,28 @@ fn what_a_user_writes_as_a_value() {
     assert!(read::<Values>(&text.replace('"', "")).expect("right").on.0);
   }
 }
+
+/// A default may name a parameter before it.
+#[derive(Attrix, Clone, Debug)]
+struct Pair<'a, T: Value = u32, U: Value = T, const N: usize = 2> {
+  first: Option<T>,
+  second: Option<U>,
+  #[attrix(skip)]
+  rest: PhantomData<&'a [u8; N]>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+enum OneOfPair<T: Value = u32, U: Value = T> {
+  First { a: T },
+  Second { b: U },
+}
+
+#[test]
+fn a_default_that_names_another_parameter() {
+  let pair: Pair<'_> = read("first = 1, second = 2").expect("right");
+  assert_eq!((pair.first, pair.second), (Some(1), Some(2)));
+  assert!(matches!(
+    read::<OneOfPair>("second(b = 2)"),
+    Ok(OneOfPair::Second { b: 2 })
+  ));
+}
