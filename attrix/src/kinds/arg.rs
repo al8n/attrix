@@ -51,6 +51,18 @@ fn quoted(path: &ExprPath) -> TokenStream {
   LitStr::new(&path.to_token_stream().to_string(), span).into_token_stream()
 }
 
+/// A string literal as an expression, which has no written form: it would be read as a path.
+fn is_text(expr: &Expr) -> bool {
+  match expr {
+    Expr::Lit(ExprLit {
+      attrs,
+      lit: Lit::Str(_),
+    }) => attrs.is_empty(),
+    Expr::Group(group) => is_text(&group.expr),
+    _ => false,
+  }
+}
+
 impl ToTokens for Arg {
   fn to_tokens(&self, tokens: &mut TokenStream) {
     match self {
@@ -68,7 +80,10 @@ impl fmt::Debug for Arg {
   }
 }
 
-kind!(Arg, Arg::read, Arg::written);
+kind!(Arg, Arg::read, |arg| match arg {
+  Arg::Expr(expr) if is_text(expr) => TokenStream::new(),
+  arg => arg.written(),
+});
 
 /// A function: `"path::to::f"`, or an expression, a closure included.
 ///
@@ -114,4 +129,7 @@ impl fmt::Debug for Func {
   }
 }
 
-kind!(Func, Func::read, Func::written);
+kind!(Func, Func::read, |func| match func {
+  Func::Expr(expr) if is_text(expr) => TokenStream::new(),
+  func => func.written(),
+});
