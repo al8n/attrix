@@ -69,7 +69,7 @@ impl Container {
     }
   }
 
-  fn group(&self, flat: &Flat) -> TokenStream {
+  pub fn group(&self, flat: &Flat) -> TokenStream {
     let (p, ty, name) = (self.hidden(), &flat.ty, &flat.name.text);
     let hide = texts(&flat.hide);
     let rename = flat.rename.iter().map(|(own, new)| {
