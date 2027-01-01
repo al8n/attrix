@@ -18,6 +18,7 @@ proc-macro2.workspace = true
 
 [dev-dependencies]
 proc-macro2 = { workspace = true, features = ["span-locations"] }
+syn = { workspace = true, features = ["extra-traits"] }
 
 [lints]
 workspace = true
