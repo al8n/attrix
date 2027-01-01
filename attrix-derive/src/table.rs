@@ -95,7 +95,11 @@ impl Container {
     flat: impl Iterator<Item = &'a Flat>,
     one_of: bool,
   ) -> TokenStream {
-    let (p, of) = (self.hidden(), self.ident.to_string());
+    let of = self
+      .variant_of
+      .clone()
+      .unwrap_or_else(|| self.ident.to_string());
+    let p = self.hidden();
     let rules = own.clone().flat_map(|own| {
       let (on, there): (Vec<_>, Vec<_>) = own.needs.iter().cloned().partition(|(_, on)| *on);
       let names = |all: Vec<(Name, bool)>| all.into_iter().map(|(name, _)| name).collect();
@@ -134,6 +138,7 @@ impl Container {
         own: &[#(#entries),*],
         groups: &[#(#groups),*],
         rules: &[#(#rules),*],
+        choice: #one_of,
         contexts: &[#(#contexts),*],
         elsewhere: &[#(#elsewhere),*],
         #key

@@ -152,21 +152,23 @@ impl Cx {
   }
 
   pub(crate) fn missing_as(&mut self, word: String) {
-    if self.is_tried(&word) {
+    self.missing_of(vec![word]);
+  }
+
+  /// One of these, by the names that the user writes.
+  pub(crate) fn missing_of(&mut self, words: Vec<String>) {
+    if words.iter().any(|word| self.is_tried(word)) {
       return;
     }
     let because = self.level().because.clone();
     let word_at = |place: &Place| self.written.get(place).map(|written| written.word.clone());
     let why = because.as_ref().and_then(word_at);
     let place = because.unwrap_or_else(|| self.here());
-    self.fault(
-      &place,
-      Part::Word,
-      Kind::Missing {
-        words: vec![word],
-        because: why,
-      },
-    );
+    let kind = Kind::Missing {
+      words,
+      because: why,
+    };
+    self.fault(&place, Part::Word, kind);
   }
 
   /// Whether an entry of this level has the word, by the name that the user writes. If the word
@@ -340,6 +342,15 @@ impl Cx {
   pub(crate) fn spell(&self, own: &'static str) -> String {
     let views = self.level().views.iter().rev();
     views.fold(own, |name, group| group.outer(name)).to_owned()
+  }
+
+  /// The same, and `None` if the user does not have the word.
+  pub(crate) fn seen(&self, own: &'static str) -> Option<String> {
+    let mut views = self.level().views.iter().rev();
+    let name = views.try_fold(own, |name, group| {
+      group.shows(name).then(|| group.outer(name))
+    });
+    name.map(str::to_owned)
   }
 
   /// Whether a word says `false`, by its group's own name.

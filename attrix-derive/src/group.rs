@@ -10,8 +10,32 @@ use crate::{
 };
 
 pub fn expand(of: &Container, body: &Body) -> TokenStream {
-  let (draft, words) = (draft(of, body), words(of, body));
-  let (value, ways_in, check) = (value(of, body), ways_in(of), check(of));
+  let own = body
+    .own
+    .iter()
+    .map(|(ident, own)| (ident.clone(), of.value(&own.ty)));
+  let flat = body
+    .flat
+    .iter()
+    .map(|(ident, flat)| (ident.clone(), of.words(&flat.ty)));
+  // Of a variant: its fields need not use each parameter of the enum.
+  let of_variant = of.variant_of.as_ref().map(|_| {
+    let (name, (_, args, _)) = (&of.ident, of.generics.split_for_impl());
+    let ty = quote!(::core::marker::PhantomData<fn() -> #name #args>);
+    (format_ident!("__of"), ty)
+  });
+  let fields = own
+    .chain(flat)
+    .map(|(ident, ty)| (ident, quote!(#ty::Draft)));
+  let fields: Vec<_> = fields.chain(of_variant).collect();
+  let defaults: Vec<_> = body
+    .own
+    .iter()
+    .filter_map(|(ident, own)| made(ident, own))
+    .collect();
+  let (draft, words) = (draft(of, &fields, &defaults), words(of, body));
+  let (short, main) = short(of, body);
+  let (value, ways_in, check) = (value(of, &short, &main), ways_in(of), check(of));
   quote_spanned! {Span::mixed_site()=>
     #[allow(unused_variables, unreachable_pub, clippy::needless_update)]
     const _: () = {
@@ -24,37 +48,35 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
   }
 }
 
-fn draft_name() -> Ident {
+pub fn draft_name() -> Ident {
   Ident::new("__AttrixDraft", Span::mixed_site())
+}
+
+/// The function that gives a default. In one of its own, no name of the written code is there for
+/// the expression.
+fn made(ident: &Ident, own: &Own) -> Option<TokenStream> {
+  let Some(Without::Value(value)) = &own.default else {
+    return None;
+  };
+  let ty = &own.ty;
+  Some(quote!(fn #ident() -> #ty { #value }))
 }
 
 /// The drafts of all fields. Its impls are written out, since a derive asks for them of each
 /// parameter.
-fn draft(of: &Container, body: &Body) -> TokenStream {
+pub fn draft(
+  of: &Container,
+  fields: &[(Ident, TokenStream)],
+  defaults: &[TokenStream],
+) -> TokenStream {
   let (draft, (generics, args, bounds)) = (draft_name(), of.generics.split_for_impl());
-  let own = body
-    .own
-    .iter()
-    .map(|(ident, own)| (ident, of.value(&own.ty)));
-  let flat = body
-    .flat
-    .iter()
-    .map(|(ident, flat)| (ident, of.words(&flat.ty)));
-  let (names, types): (Vec<_>, Vec<_>) = own.chain(flat).unzip();
-  let defaults = body.own.iter().filter_map(|(ident, own)| {
-    let Some(Without::Value(value)) = &own.default else {
-      return None;
-    };
-    let ty = &own.ty;
-    Some(quote!(fn #ident() -> #ty { #value }))
-  });
-  let defaults: Vec<_> = defaults.collect();
-  // In a function of its own, no name of the written code is there for the expression.
+  let names: Vec<_> = fields.iter().map(|(name, _)| name).collect();
+  let types = fields.iter().map(|(_, ty)| ty);
   let defaults =
     (!defaults.is_empty()).then(|| quote!(impl #generics #draft #args #bounds { #(#defaults)* }));
   quote! {
     #[doc(hidden)]
-    pub struct #draft #generics #bounds { #(#names: #types::Draft,)* }
+    pub struct #draft #generics #bounds { #(#names: #types,)* }
 
     #[automatically_derived]
     impl #generics ::core::default::Default for #draft #args #bounds {
@@ -112,6 +134,11 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   );
   let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
   let inner = inner.chain(flat().map(|(_, _, ty)| quote!(#ty::INNER)));
+
+  let more = of
+    .variant_of
+    .as_ref()
+    .map(|_| quote!(__of: ::core::marker::PhantomData,));
 
   let nothing = quote!({});
   let read_own = own().map(|(ident, _, ty)| quote!(#ty::value_read(&mut draft.#ident, word, cx)));
@@ -173,7 +200,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
         let state = |name: &str| Self::words_state(&draft, ::core::option::Option::Some(name));
         #p::rules(&Self::TABLE, state, cx);
         #(let #locals = #finished;)*
-        ::core::option::Option::Some(Self { #(#names: #locals?,)* })
+        ::core::option::Option::Some(Self { #(#names: #locals?,)* #more })
       }
 
       fn words_write(&self, out: &mut #p::Writer, cx: &mut #krate::Cx) {
@@ -204,10 +231,9 @@ fn finish(of: &Container, ident: &Ident, own: &Own, value: &TokenStream) -> Toke
   }
 }
 
-/// A group is the value of a word too.
-fn value(of: &Container, body: &Body) -> TokenStream {
-  let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
-  let (generics, args, bounds) = of.generics.split_for_impl();
+/// The forms of the word that `= value` sets and its name, if the group has one.
+fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
+  let krate = &of.krate;
   let none = quote!(::core::option::Option::None);
   // `= value` sets one word, so the others have to do without one.
   let main = body
@@ -233,13 +259,19 @@ fn value(of: &Container, body: &Body) -> TokenStream {
         &main.name.text,
       )
     });
-  let (short, name) = match main {
+  match main {
     Some((others, ty, name)) => (
       quote!(if #others { #none } else { ::core::option::Option::Some(#ty::FORMS) }),
       quote!(if #others { #none } else { ::core::option::Option::Some(#name) }),
     ),
     None => (none.clone(), none),
-  };
+  }
+}
+
+/// A group is the value of a word too.
+pub fn value(of: &Container, short: &TokenStream, name: &TokenStream) -> TokenStream {
+  let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
+  let (generics, args, bounds) = of.generics.split_for_impl();
   quote! {
     #[automatically_derived]
     impl #generics #krate::Value for #ident #args #bounds {

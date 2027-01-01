@@ -3,6 +3,8 @@
 #![deny(missing_docs)]
 
 mod check;
+#[allow(missing_docs)]
+mod choice;
 mod cx;
 // Its names are for the written code, and the docs do not show them.
 #[allow(missing_docs)]
@@ -38,6 +40,7 @@ pub use write::write_group;
 #[doc(hidden)]
 pub mod __private {
   pub use crate::{
+    choice::{Choice, one_of, write_flat_variant, write_variant},
     draft::{Nested, Slot},
     group::{finish_group, finish_or, read, rules, state, table_of},
     place::State,

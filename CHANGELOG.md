@@ -16,3 +16,5 @@ opens a new, empty `## Unreleased` above it.
 - Writing of a group as the words that are read as it, and a fault if there are none.
 - `#[derive(Attrix)]` for structs: the words of the fields, groups that are flattened (`hide`,
   `rename`, `fix`, a context of their own), and the ways in from an attribute.
+- `#[derive(Attrix)]` for enums: words of which one may be there, alone, with a value, with fields, or
+  as the words of a group.

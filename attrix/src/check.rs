@@ -584,6 +584,10 @@ impl Group {
     if !required || self.fix.is_empty() {
       return required;
     }
+    // One fixed word is the one that an enum asks for.
+    if self.table.choice {
+      return false;
+    }
     let all = collect(self.table);
     let mut i = 0;
     while i < all.len {

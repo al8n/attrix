@@ -180,6 +180,8 @@ pub struct Table {
   pub own: &'static [Entry],
   pub groups: &'static [Group],
   pub rules: &'static [Rule],
+  /// Of an enum: only one of its words and groups may be there.
+  pub choice: bool,
   /// The word that tells two entries of an `Each` apart.
   pub key: Option<&'static str>,
   /// Of a top group: the contexts it is read in, and how a text calls each. Empty: one, without a
@@ -203,6 +205,7 @@ impl Table {
     own: &[],
     groups: &[],
     rules: &[],
+    choice: false,
     key: None,
     contexts: &[],
     elsewhere: &[],

@@ -249,12 +249,23 @@ fn one<V: Value>(name: &'static str, value: &V, cx: &mut Cx) -> Writer {
   out
 }
 
+/// Whether nothing is written for a value, and no fault says why.
+pub(crate) fn is_silent<V: Value>(name: &'static str, value: &V, cx: &mut Cx) -> bool {
+  let before = cx.faults().len();
+  cx.unheard(|cx| one(name, value, cx).items.is_empty() && cx.faults().len() == before)
+}
+
+pub(crate) fn is_silent_group<G: Words>(value: &G, cx: &mut Cx) -> bool {
+  let before = cx.faults().len();
+  cx.unheard(|cx| level(value, cx).items.is_empty() && cx.faults().len() == before)
+}
+
 fn fault(kind: Kind, cx: &mut Cx) {
   let here = cx.here();
   cx.fault(&here, Part::Word, kind);
 }
 
-fn unwritten(word: String, cx: &mut Cx) {
+pub(crate) fn unwritten(word: String, cx: &mut Cx) {
   fault(Kind::Unwritten { word }, cx);
 }
 
@@ -366,6 +377,11 @@ pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer,
     ] if G::FORMS.has(Forms::EQ) && G::MAIN == Some(*main) => {
       out.eq(name, value.clone());
     }
+    [
+      item @ Item {
+        tail: Tail::Alone, ..
+      },
+    ] if G::FORMS.has(Forms::EQ) && G::TABLE.choice => out.eq(name, item.tokens()),
     _ => out.paren(name, inner.tokens()),
   }
 }

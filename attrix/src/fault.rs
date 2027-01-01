@@ -143,6 +143,20 @@ pub enum Kind {
 }
 
 impl Kind {
+  /// The same for a word that stands in the parentheses of another one.
+  pub(crate) fn form_in(around: &str, word: &str, forms: Forms) -> Self {
+    match Self::form(word, forms) {
+      Self::Form { word, takes } => Self::Form {
+        word,
+        takes: takes
+          .iter()
+          .map(|form| format!("{around}({form})"))
+          .collect(),
+      },
+      kind => kind,
+    }
+  }
+
   pub(crate) fn form(word: &str, forms: Forms) -> Self {
     let all = [
       (Forms::ALONE, ""),

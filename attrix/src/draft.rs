@@ -1,6 +1,7 @@
 //! What is known of a word until all words are read.
 
 use crate::{
+  choice,
   cx::Cx,
   fault::{Kind, Part},
   near,
@@ -80,6 +81,8 @@ fn twice(word: &Word<'_>, cx: &mut Cx) {
 pub struct Nested<D> {
   state: State,
   written: String,
+  /// What follows the word is wrong as a whole, and there is a fault for it.
+  is_wrong: bool,
   draft: D,
 }
 
@@ -106,9 +109,15 @@ impl<D: Default + Clone> Nested<D> {
       }
       (Form::Eq(_), Some(main)) => match near::entry(&G::TABLE, main, cx) {
         Ok(_) => G::words_read(draft, word.named(main), cx),
-        Err(kind) => cx.fault(&word.place(cx), Part::Word, kind),
+        Err(kind) => {
+          self.is_wrong = true;
+          cx.fault(&word.place(cx), Part::Word, kind);
+        }
       },
-      // The table gives no `=` to a group without a main word.
+      (Form::Eq(_), None) if G::TABLE.choice => {
+        self.is_wrong = !choice::short::<G>(draft, &word, cx);
+      }
+      // The table gives no `=` to another group without a main word.
       (Form::Eq(_), None) | (Form::Alone, _) => {}
     }
   }
@@ -120,6 +129,9 @@ impl<D: Default + Clone> Nested<D> {
   pub fn finish<G: Words<Draft = D>>(self, name: &'static str, cx: &mut Cx) -> Option<G> {
     if self.state == State::No {
       cx.missing(name);
+      return None;
+    }
+    if self.is_wrong {
       return None;
     }
     let place = self.state.at().cloned().unwrap_or_else(|| cx.here());

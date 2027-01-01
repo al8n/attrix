@@ -12,6 +12,8 @@ use crate::input::{self, Name, Without};
 /// What stands on the type itself.
 pub struct Container {
   pub ident: Ident,
+  /// Of a struct that is written for the fields of a variant: the enum and the variant.
+  pub variant_of: Option<String>,
   pub vis: Visibility,
   pub generics: Generics,
   pub names: Vec<Name>,
@@ -40,6 +42,7 @@ impl Container {
     })?;
     Ok(Self {
       ident: input.ident.clone(),
+      variant_of: None,
       vis: input.vis.clone(),
       generics: input.generics.clone(),
       names,
@@ -49,6 +52,27 @@ impl Container {
       library,
       krate: krate.map_or_else(|| quote!(::attrix), ToTokens::into_token_stream),
     })
+  }
+}
+
+impl Container {
+  /// Of the struct that is written for the fields of a variant.
+  pub fn variant(&self, ident: &Ident) -> Self {
+    Self {
+      ident: Ident::new(&format!("__Attrix{ident}"), mixed(ident.span())),
+      variant_of: Some(format!("{}::{ident}", self.ident)),
+      vis: Visibility::Inherited,
+      generics: self.generics.clone(),
+      names: Vec::new(),
+      contexts: Vec::new(),
+      elsewhere: Vec::new(),
+      key: None,
+      library: self
+        .library
+        .clone()
+        .or(self.names.first().map(|name| name.text.clone())),
+      krate: self.krate.clone(),
+    }
   }
 }
 
@@ -84,7 +108,7 @@ pub struct Body {
 
 /// The words of `#[attrix(..)]` on a field.
 #[derive(Default)]
-struct Words {
+pub struct Words {
   name: Option<Name>,
   was: Vec<Name>,
   default: Option<Without>,
@@ -162,7 +186,36 @@ impl Words {
     }
   }
 
-  fn flat(self, name: Name, ty: Type) -> Flat {
+  /// Of a variant, which takes fewer words.
+  pub fn of_variant(attrs: &[Attribute], fields: &Fields) -> syn::Result<Self> {
+    let words = Self::read(attrs)?;
+    let wrong = |text: &str| Err(syn::Error::new_spanned(&attrs[0], text));
+    if words.main.is_some() || !words.needs.is_empty() || !words.not_with.is_empty() {
+      return wrong("`main`, `needs` and `not_with` are for a field: one variant stands alone");
+    }
+    if words.is_flat() && !matches!(fields, Fields::Unnamed(_)) {
+      return wrong("`flatten` is for a variant that holds a group");
+    }
+    match (&words.default, fields) {
+      (None, _) | (Some(Without::Own), Fields::Unit) => Ok(words),
+      _ => wrong("`default` is for a variant without a value, and has none itself"),
+    }
+  }
+
+  pub fn is_flat(&self) -> bool {
+    self.flatten.is_some()
+  }
+
+  /// `of` is the type that the group is flattened into.
+  pub fn flat(self, of: &Ident, name: Name, ty: Type) -> syn::Result<Flat> {
+    if names(ty.to_token_stream(), of) {
+      let text = format!("`{of}` cannot be flattened into itself");
+      return Err(syn::Error::new_spanned(ty, text));
+    }
+    Ok(self.into_flat(name, ty))
+  }
+
+  fn into_flat(self, name: Name, ty: Type) -> Flat {
     Flat {
       name,
       ty,
@@ -173,7 +226,7 @@ impl Words {
     }
   }
 
-  fn own(self, name: Name, ty: Type, doc: String) -> Own {
+  pub fn own(self, name: Name, ty: Type, doc: String) -> Own {
     Own {
       name: self.name.unwrap_or(name),
       ty,
@@ -193,26 +246,22 @@ impl Body {
   /// `of` is the type that they belong to.
   pub fn read(of: &Ident, fields: &Fields) -> syn::Result<Self> {
     let (mut own, mut flat) = (Vec::new(), Vec::new());
-    let mut wrong: Option<syn::Error> = None;
     if let Fields::Unnamed(fields) = fields {
       let text = "`Attrix` is for a struct with named fields";
       return Err(syn::Error::new_spanned(fields, text));
     }
-    for field in fields {
-      match Self::field(of, field) {
-        Ok((ident, Ok(word))) => own.push((ident, word)),
-        Ok((ident, Err(group))) => flat.push((ident, group)),
-        Err(error) => match &mut wrong {
-          Some(all) => all.combine(error),
-          None => wrong = Some(error),
-        },
+    for (ident, field) in collect(fields.iter().map(|field| Self::field(of, field)))? {
+      match field {
+        Ok(word) => own.push((ident, word)),
+        Err(group) => flat.push((ident, group)),
       }
     }
-    if let Some((_, second)) = own.iter().filter(|(_, own)| own.main).nth(1) {
+    let mut main = own.iter().filter(|(_, own): &&(_, Own)| own.main);
+    if let (Some(_), Some((_, second))) = (main.next(), main.next()) {
       let text = "two fields are `main`, and `= value` can only set one";
-      wrong.get_or_insert(syn::Error::new(second.name.span, text));
+      return Err(syn::Error::new(second.name.span, text));
     }
-    wrong.map_or(Ok(Self { own, flat }), Err)
+    Ok(Self { own, flat })
   }
 
   fn field(of: &Ident, field: &Field) -> syn::Result<(Ident, Result<Own, Flat>)> {
@@ -222,12 +271,21 @@ impl Body {
     if words.flatten.is_none() {
       return Ok((ident, Ok(words.own(name, ty, doc(&field.attrs)))));
     }
-    if names(ty.to_token_stream(), of) {
-      let text = format!("`{of}` cannot be flattened into itself");
-      return Err(syn::Error::new_spanned(ty, text));
-    }
-    Ok((ident, Err(words.flat(name, ty))))
+    Ok((ident, Err(words.flat(of, name, ty)?)))
   }
+}
+
+/// All of them, or all errors.
+pub fn collect<T>(all: impl Iterator<Item = syn::Result<T>>) -> syn::Result<Vec<T>> {
+  let (mut right, mut wrong) = (Vec::new(), None::<syn::Error>);
+  for one in all {
+    match (one, &mut wrong) {
+      (Ok(one), _) => right.push(one),
+      (Err(error), Some(all)) => all.combine(error),
+      (Err(error), None) => wrong = Some(error),
+    }
+  }
+  wrong.map_or(Ok(right), Err)
 }
 
 fn names(tokens: TokenStream, ident: &Ident) -> bool {
@@ -250,7 +308,7 @@ fn each(
 }
 
 /// The first paragraph of the `///`, in one line.
-fn doc(attrs: &[Attribute]) -> String {
+pub fn doc(attrs: &[Attribute]) -> String {
   let lines = attrs.iter().filter_map(|attr| match &attr.meta {
     syn::Meta::NameValue(meta) if meta.path.is_ident("doc") => match &meta.value {
       syn::Expr::Lit(syn::ExprLit {

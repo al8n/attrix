@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod choice;
 mod group;
 mod input;
 mod model;
@@ -9,7 +10,7 @@ mod table;
 
 use syn::{DeriveInput, parse_macro_input};
 
-/// Makes a struct a group of words, which an attribute is read into.
+/// Makes a struct, or an enum, a group of words, which an attribute is read into.
 ///
 /// Each field is a word, of the field's name, and its type says what the word holds. A plain type
 /// is required; `Option`, `Flag`, `Switch`, `List` and `Each` are not. The `///` of a field is its
@@ -50,6 +51,23 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `fix(a, b = value)` | the group gets these, and the user does not have them |
 ///
 /// A value of `fix` ends at a comma. One that has a comma of its own stands in quotes.
+///
+/// # An enum
+///
+/// Its variants are words of which one may be there, and one has to be. `label = text` is read for
+/// a variant without a value, and `label(list(..))` for each of them; in a flattened field the words
+/// of the variants stand beside the others.
+///
+/// | | |
+/// |---|---|
+/// | `Text` | the word alone: `text` |
+/// | `List(T)` | the word with its value: `list = ..`, `list(..)`, as `T` has it |
+/// | `Map { key: T }` | the word with a group, of these fields: `map(key = ..)`. Each field is `Clone` |
+/// | `#[attrix(flatten)] Of(T)` | the words of the group `T`, without one for the variant |
+///
+/// A word is the variant's name in snake case. A variant takes `name`, `was`, `only` and `feature`,
+/// as a field does, or what a flattened group takes. `default` is for one without a value, which is
+/// then the one that nobody has to write. On the enum stand the words that a struct has.
 #[proc_macro_derive(Attrix, attributes(attrix))]
 pub fn attrix(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
   let input = parse_macro_input!(input as DeriveInput);
@@ -65,9 +83,10 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
       &of,
       &model::Body::read(&input.ident, &data.fields)?,
     )),
-    _ => Err(syn::Error::new(
+    syn::Data::Enum(data) => choice::expand(&of, data),
+    syn::Data::Union(_) => Err(syn::Error::new(
       input.ident.span(),
-      "`Attrix` is for a struct with named fields",
+      "`Attrix` is for a struct with named fields and for an enum",
     )),
   }
 }
