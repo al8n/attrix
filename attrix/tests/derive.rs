@@ -483,3 +483,27 @@ fn a_word_that_cannot_stand_alone_is_written_in_another_form() {
     assert_eq!(write(&said).as_deref(), Ok(short));
   }
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Quotes {
+  #[attrix(default = parse_quote!(Vec<Self>))]
+  list: Type,
+  #[attrix(default = Some(syn::parse_quote!(Self)))]
+  one: Option<Type>,
+  #[attrix(default = vec![Self::usual()][0])]
+  size: u8,
+}
+
+impl Quotes {
+  fn usual() -> u8 {
+    3
+  }
+}
+
+#[test]
+fn what_is_quoted_keeps_its_self() {
+  let quotes = read::<Quotes>("").expect("right");
+  assert_eq!(quotes.list, parse_quote!(Vec<Self>));
+  assert_eq!(quotes.one, Some(parse_quote!(Self)));
+  assert_eq!(quotes.size, 3);
+}

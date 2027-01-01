@@ -17,22 +17,38 @@ pub fn name(ident: &Ident, generics: &Generics) -> TokenStream {
   quote!(#ident #args)
 }
 
-/// The tokens with `name` for each `Self`.
+/// The macros whose arguments become code of another place, where `Self` is another type.
+const QUOTES: [&str; 4] = [
+  "quote",
+  "quote_spanned",
+  "parse_quote",
+  "parse_quote_spanned",
+];
+
+/// The tokens with `name` for each `Self`, but for what a macro quotes.
 pub fn in_tokens(tokens: TokenStream, name: &TokenStream) -> TokenStream {
-  let one = |token| match token {
-    TokenTree::Ident(there) if there == "Self" => {
-      let name = name.clone().into_iter().map(|mut token| {
-        token.set_span(there.span());
-        token
-      });
-      name.collect()
+  // The last ident, and the same with a `!` behind it.
+  let (mut last, mut quotes) = (false, false);
+  let one = |token| {
+    let is_quoted = quotes && matches!(token, TokenTree::Group(_));
+    quotes = last && matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '!');
+    last = matches!(&token, TokenTree::Ident(ident) if QUOTES.iter().any(|quote| ident == quote));
+    match token {
+      token if is_quoted => TokenStream::from(token),
+      TokenTree::Ident(there) if there == "Self" => {
+        let name = name.clone().into_iter().map(|mut token| {
+          token.set_span(there.span());
+          token
+        });
+        name.collect()
+      }
+      TokenTree::Group(group) => {
+        let mut new = Group::new(group.delimiter(), in_tokens(group.stream(), name));
+        new.set_span(group.span());
+        TokenTree::from(new).into()
+      }
+      token => TokenStream::from(token),
     }
-    TokenTree::Group(group) => {
-      let mut new = Group::new(group.delimiter(), in_tokens(group.stream(), name));
-      new.set_span(group.span());
-      TokenTree::from(new).into()
-    }
-    token => TokenStream::from(token),
   };
   tokens.into_iter().flat_map(one).collect()
 }
