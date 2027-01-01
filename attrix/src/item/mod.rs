@@ -16,7 +16,7 @@ pub use carry::{carry, carry_rest};
 pub use lists::{Body, Fields, Param, Params, Style};
 pub use parts::Docs;
 pub use shape::{Shapes, shape};
-pub use walk::{elements, from_args, from_item, read_args, read_item, take_off, words};
+pub use walk::{elements, from_args, from_item, is_one_of, read_args, read_item, take_off, words};
 
 /// Something that has attributes, and that a struct with `#[attrix(on = ..)]` is read from.
 ///
@@ -218,6 +218,12 @@ pub trait Take<I>: Sized {
 
   /// Takes the attributes off that [`take`](Self::take) reads, for a macro that gives the item back.
   fn take_off(_: &mut I) {}
+
+  /// The same, but for those of the item itself.
+  #[doc(hidden)]
+  fn take_off_below(item: &mut I) {
+    Self::take_off(item);
+  }
 
   /// Whether it holds what the attribute says, which `carry` without names then leaves out.
   #[doc(hidden)]

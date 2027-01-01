@@ -2,11 +2,11 @@
 
 use syn::Attribute;
 
-use crate::item::{At, Item, syn_items::is_called};
+use crate::item::{At, Item, walk::is_one_of};
 
 /// Those that are called so, in their order.
 pub fn carry<I: Item>(at: &At<'_, I>, names: &[&str]) -> Vec<Attribute> {
-  let is_one = |attr: &&Attribute| names.iter().any(|name| is_called(attr, name));
+  let is_one = |attr: &&Attribute| is_one_of(attr, names);
   at.item.attrs().iter().filter(is_one).cloned().collect()
 }
 
@@ -16,8 +16,6 @@ pub fn carry_rest<I: Item>(
   names: &[&str],
   held: &[fn(&Attribute) -> bool],
 ) -> Vec<Attribute> {
-  let is_one = |attr: &&Attribute| {
-    !names.iter().any(|name| is_called(attr, name)) && !held.iter().any(|holds| holds(attr))
-  };
+  let is_one = |attr: &&Attribute| !is_one_of(attr, names) && !held.iter().any(|holds| holds(attr));
   at.item.attrs().iter().filter(is_one).cloned().collect()
 }

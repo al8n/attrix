@@ -1,6 +1,7 @@
 //! The ways into an item, and what the written code calls for each.
 
 use proc_macro2::TokenStream;
+use syn::Attribute;
 
 use crate::{
   cx::Cx,
@@ -82,6 +83,10 @@ pub fn elements<G: Words, I: Item, R>(cx: &mut Cx, read: impl FnOnce(&mut Cx) ->
 
 /// Takes the attributes of these names off.
 pub fn take_off<I: Item>(item: &mut I, names: &[&str]) {
-  let is_one = |attr: &syn::Attribute| names.iter().any(|name| is_called(attr, name));
-  item.attrs_mut().retain(|attr| !is_one(attr));
+  item.attrs_mut().retain(|attr| !is_one_of(attr, names));
+}
+
+/// Whether an attribute has one of the names.
+pub fn is_one_of(attr: &Attribute, names: &[&str]) -> bool {
+  names.iter().any(|name| is_called(attr, name))
 }

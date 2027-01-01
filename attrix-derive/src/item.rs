@@ -192,6 +192,14 @@ pub fn expand(
           #(#inner::take_off(item);)*
         }
 
+        fn take_off_below(item: &mut #on) {
+          #(#inner::take_off_below(item);)*
+        }
+
+        fn holds(attr: &#krate::syn::Attribute) -> bool {
+          #p::is_one_of(attr, &[#(#names),*]) #(|| #inner::holds(attr))*
+        }
+
         fn levels(all: &mut #p::Levels) {
           all.push((#p::table_at::<Self>(), <#on as #krate::Item>::WHAT));
           #(#inner::levels(all);)*
@@ -207,7 +215,7 @@ pub fn expand(
         /// another call of the macro.
         #[allow(dead_code)]
         pub fn take_off(item: &mut #on) {
-          #(#inner::take_off(item);)*
+          #(#inner::take_off_below(item);)*
         }
       }
     };

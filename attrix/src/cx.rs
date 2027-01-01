@@ -29,6 +29,8 @@ struct Level {
   place: Place,
   /// Of a word that stands several times and is read as one: the places of the others.
   also: Vec<Place>,
+  /// The number of its first entry. Another struct may have read attributes of the same item.
+  first: u32,
   next: u32,
   /// The words that it may have, if it is one of words.
   table: Option<&'static Table>,
@@ -313,12 +315,13 @@ impl Cx {
   /// Its fault says more than another one. Without a fault it is the word of another group.
   pub(crate) fn is_tried(&self, word: &str) -> bool {
     let level = self.level();
-    let is_here = |place: Option<Place>| {
-      place.is_some_and(|place| place == level.place || level.also.contains(&place))
+    let is_here = |place: &Place| {
+      let around = place.parent();
+      let is_around = |place| place == level.place || level.also.contains(&place);
+      place.path().last() >= Some(&level.first) && around.is_some_and(is_around)
     };
     let entries = self.written.iter();
-    let mut refused =
-      entries.filter(|(place, entry)| entry.word == word && is_here(place.parent()));
+    let mut refused = entries.filter(|(place, entry)| entry.word == word && is_here(place));
     refused.any(|(place, _)| self.faults.iter().any(|fault| fault.place.is_in(place)))
   }
 
@@ -448,16 +451,27 @@ impl Cx {
   }
 
   pub(crate) fn open(&mut self, word: &str, place: Place) {
-    let word = word.to_owned();
+    let first = self.behind(&place);
     self.levels.push(Level {
-      word,
+      word: word.to_owned(),
       place,
       also: Vec::new(),
-      next: 0,
+      first,
+      next: first,
       table: None,
       views: Vec::new(),
       because: None,
     });
+  }
+
+  /// The number behind the last entry that was read of an item. In the parentheses of a word it is 0.
+  fn behind(&self, item: &Place) -> u32 {
+    if !item.path().is_empty() {
+      return 0;
+    }
+    let next = Place::new(item.item() + 1, Vec::new());
+    let last = self.written.range(item..&next).next_back();
+    last.map_or(0, |(place, _)| place.path()[0] + 1)
   }
 
   /// The level is that of several entries, and these are the places of the others.

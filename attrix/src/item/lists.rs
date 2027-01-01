@@ -1,8 +1,8 @@
 //! The elements of an item: fields, variants and parameters.
 
 use syn::{
-  ConstParam, Data, DataEnum, DeriveInput, Field, GenericParam, LifetimeParam, TypeParam, Variant,
-  punctuated::Punctuated,
+  Attribute, ConstParam, Data, DataEnum, DeriveInput, Field, GenericParam, LifetimeParam,
+  TypeParam, Variant, punctuated::Punctuated,
 };
 
 use crate::{
@@ -266,6 +266,18 @@ where
       GenericParam::Type(param) => T::take_off(param),
       GenericParam::Const(param) => C::take_off(param),
     }
+  }
+
+  fn take_off_below(item: &mut GenericParam) {
+    match item {
+      GenericParam::Lifetime(param) => L::take_off_below(param),
+      GenericParam::Type(param) => T::take_off_below(param),
+      GenericParam::Const(param) => C::take_off_below(param),
+    }
+  }
+
+  fn holds(attr: &Attribute) -> bool {
+    L::holds(attr) || T::holds(attr) || C::holds(attr)
   }
 
   fn levels(all: &mut Levels) {

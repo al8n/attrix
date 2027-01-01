@@ -58,8 +58,8 @@ pub mod __private {
     draft::{Nested, Slot},
     group::{finish_group, finish_group_or, finish_or, read, rules, state, table_at, table_of},
     item::{
-      Levels, Shapes, carry, carry_rest, elements, from_args, from_item, read_args, read_item,
-      shape, take_off, words,
+      Levels, Shapes, carry, carry_rest, elements, from_args, from_item, is_one_of, read_args,
+      read_item, shape, take_off, words,
     },
     place::State,
     read::{Form, Grouped, Word},
