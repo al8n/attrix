@@ -153,6 +153,32 @@ fn all_faults_come_at_once_in_the_order_of_the_source() {
   );
 }
 
+/// A kind reads its parentheses itself, and `syn` alone sees what it leaves in them.
+#[derive(Attrix)]
+#[attrix(name = view, on = syn::Field)]
+struct Typed {
+  ty: Option<Type>,
+}
+
+#[test]
+fn a_fault_hides_none_of_another_item() {
+  #[derive(Attrix)]
+  #[attrix(name = view, on = DeriveInput)]
+  struct Outer {
+    #[attrix(item)]
+    fields: Fields<Typed>,
+    skip: Flag,
+  }
+  let item = parse_str("#[view(bad)] struct S { #[view(ty = [u8 8])] x: u8 }");
+  let all = Outer::from_item(&item.expect("an item"));
+  let all = all.map(|_| ()).map_err(texts);
+  assert_eq!(all.expect_err("it is wrong").len(), 2);
+  // In one attribute it is what the fault before it has left.
+  let field = parse_quote!(#[view(bad = [u8 8])] x: u8);
+  let all = Typed::from_item(&field).map(|all| all.ty);
+  assert_eq!(all.map_err(texts).expect_err("it is wrong").len(), 1);
+}
+
 #[test]
 fn a_word_of_another_item() {
   assert_eq!(

@@ -60,12 +60,13 @@ pub(crate) fn read_attributes_of<G: Words>(
       match &attr.meta {
         Meta::Path(_) => {}
         Meta::List(list) if matches!(list.delimiter, MacroDelimiter::Paren(_)) => {
+          let before = cx.faults().len();
           let parser = |input: ParseStream<'_>| {
             read_words::<G>(input, draft, cx);
             Ok(())
           };
           let read = list.parse_args_with(parser);
-          left_over(read, root, cx);
+          left_over(read, before, root, cx);
         }
         meta => cx.fault_near(root, Part::Word, Kind::Attribute, Some(meta.span())),
       }
@@ -88,12 +89,13 @@ pub(crate) fn read_args_of<G: Words>(
 ) -> Option<G> {
   let name = names.first().copied().unwrap_or_default();
   read_top::<G>(name, root, cx, |draft, cx| {
+    let before = cx.faults().len();
     let parser = |input: ParseStream<'_>| {
       read_words::<G>(input, draft, cx);
       Ok(())
     };
     let read = parser.parse2(tokens);
-    left_over(read, root, cx);
+    left_over(read, before, root, cx);
   })
 }
 
@@ -103,10 +105,11 @@ fn read_words<G: Words>(input: ParseStream<'_>, draft: &mut G::Draft, cx: &mut C
   });
 }
 
-/// Tokens that a kind left in parentheses it opened itself. Only `syn` has seen them.
-fn left_over(read: syn::Result<()>, root: &Place, cx: &mut Cx) {
+/// Tokens that a kind left in parentheses it opened itself. Only `syn` has seen them. Behind a fault
+/// of this reading, after the first `before`, they are what the fault has left.
+fn left_over(read: syn::Result<()>, before: usize, root: &Place, cx: &mut Cx) {
   if let Err(error) = read {
-    if cx.faults().is_empty() {
+    if cx.faults().len() == before {
       let kind = Kind::Value {
         text: error.to_string(),
       };
