@@ -1,0 +1,437 @@
+//! What is known while an attribute is read, and the faults that are found.
+
+use std::collections::BTreeMap;
+
+use proc_macro2::Span;
+
+use crate::{
+  fault::{Fault, Kind, Part},
+  place::{Place, State},
+  table::{Entry, Group, Table},
+};
+
+/// The levels of parentheses that an attribute may have, its own included.
+pub(crate) const MAX_DEPTH: usize = 64;
+
+/// What the user wrote for one entry.
+struct Written {
+  word: String,
+  word_span: Span,
+  value_span: Span,
+  /// It says `= false`.
+  off: bool,
+}
+
+/// What stands between one pair of parentheses.
+struct Level {
+  word: String,
+  place: Place,
+  /// Of a word that stands several times and is read as one: the places of the others.
+  also: Vec<Place>,
+  next: u32,
+  /// The groups of this level that are being read, the outermost first.
+  views: Vec<&'static Group>,
+  /// The word that makes an optional group be there.
+  because: Option<Place>,
+}
+
+/// Collects the faults of what is read, and the places.
+///
+/// One `Cx` may read the attributes of several items, in one context.
+pub struct Cx {
+  context: &'static str,
+  contexts: &'static [(&'static str, &'static str)],
+  levels: Vec<Level>,
+  written: BTreeMap<Place, Written>,
+  items: Vec<Span>,
+  faults: Vec<Fault>,
+  /// Reads the fixed words of optional groups also where nobody wrote a word of the group.
+  pub(crate) checks_fixes: bool,
+}
+
+impl Default for Cx {
+  fn default() -> Self {
+    Self::new("")
+  }
+}
+
+impl Cx {
+  /// For a context that the group names which is read, or `""` if it names none.
+  pub fn new(context: &'static str) -> Self {
+    Self {
+      context,
+      contexts: &[],
+      levels: Vec::new(),
+      written: BTreeMap::new(),
+      items: Vec::new(),
+      faults: Vec::new(),
+      checks_fixes: false,
+    }
+  }
+
+  /// The context that is read.
+  pub fn context(&self) -> &'static str {
+    self.context
+  }
+
+  /// All that is wrong so far.
+  pub fn faults(&self) -> &[Fault] {
+    &self.faults
+  }
+
+  /// All that is wrong so far, each at its token. `None` if nothing is.
+  pub fn error(&self) -> Option<syn::Error> {
+    let errors = |fault: &Fault| {
+      let span = fault
+        .near
+        .unwrap_or_else(|| self.span(&fault.place, fault.part));
+      let first = fault.first.as_ref().map(|first| {
+        let text = "it is given here first";
+        syn::Error::new(self.span(first, Part::Word), text)
+      });
+      std::iter::once(syn::Error::new(span, fault)).chain(first)
+    };
+    let mut errors = self.faults.iter().flat_map(errors);
+    let first = errors.next()?;
+    Some(errors.fold(first, |mut all, error| {
+      all.combine(error);
+      all
+    }))
+  }
+
+  /// The value, if nothing is wrong.
+  ///
+  /// # Errors
+  ///
+  /// All faults, as one error.
+  pub fn finish<T>(mut self, value: Option<T>) -> syn::Result<T> {
+    if value.is_none() && self.faults.is_empty() {
+      let text = "there is no value, and no fault that says why".to_owned();
+      let place = Place::new((self.items.len() as u32).saturating_sub(1), Vec::new());
+      self.fault(&place, Part::Word, Kind::Mistake { text });
+    }
+    match (self.error(), value) {
+      (None, Some(value)) => Ok(value),
+      (Some(error), _) => Err(error),
+      (None, None) => unreachable!("a value is missing, and the fault for it was just added"),
+    }
+  }
+
+  /// The span of an entry. Without one, that of the word around it, and at last that of the item.
+  pub fn span(&self, place: &Place, part: Part) -> Span {
+    let around = std::iter::successors(Some(place.clone()), Place::parent);
+    let mut written = around.filter_map(|place| self.written.get(&place));
+    match (written.next(), part) {
+      (Some(written), Part::Word) => written.word_span,
+      (Some(written), Part::Value) => written.value_span,
+      (None, _) => {
+        let item = self.items.get(place.item() as usize);
+        item.copied().unwrap_or_else(Span::call_site)
+      }
+    }
+  }
+
+  /// The places where a word was written in an item, by the words that lead to it, as the user wrote
+  /// them: `["get", "name"]`. For a check that the author makes after the reading.
+  pub fn places(&self, item: u32, words: &[&str]) -> Vec<&Place> {
+    let leads = |place: &Place| {
+      let mut at = place.clone();
+      words.iter().rev().all(|word| {
+        let is_it = self.written.get(&at).is_some_and(|it| it.word == *word);
+        at = at.parent().unwrap_or_default();
+        is_it
+      })
+    };
+    let all = self.written.keys();
+    let all = all.filter(|place| place.item() == item && place.path().len() == words.len());
+    all.filter(|place| leads(place)).collect()
+  }
+
+  /// Adds a fault. Of one entry only the first is kept, since the others follow from it; what is
+  /// missing follows from nothing.
+  pub(crate) fn fault(&mut self, place: &Place, part: Part, kind: Kind) {
+    self.fault_near(place, part, kind, None);
+  }
+
+  pub(crate) fn fault_near(&mut self, place: &Place, part: Part, kind: Kind, near: Option<Span>) {
+    let again = !place.path().is_empty() && self.faults.iter().any(|old| old.place == *place);
+    if again && !matches!(kind, Kind::Missing { .. }) {
+      return;
+    }
+    let inside = self.levels.iter().map(|level| level.word.clone()).collect();
+    self.faults.push(Fault {
+      place: place.clone(),
+      part,
+      kind,
+      inside,
+      near,
+      first: None,
+      note: "",
+    });
+  }
+
+  /// A second one, where only one may be.
+  pub(crate) fn fault_twice(&mut self, place: &Place, first: Option<&Place>, kind: Kind) {
+    let before = self.faults.len();
+    self.fault(place, Part::Word, kind);
+    for fault in &mut self.faults[before..] {
+      fault.first = first.cloned();
+    }
+  }
+
+  /// Runs, and gives the faults of it the note of a rule.
+  pub(crate) fn noted(&mut self, note: &'static str, run: impl FnOnce(&mut Self)) {
+    let before = self.faults.len();
+    run(self);
+    for fault in &mut self.faults[before..] {
+      fault.note = note;
+    }
+  }
+
+  /// A word that is not there, by its group's own name.
+  pub(crate) fn missing(&mut self, own: &'static str) {
+    self.missing_as(self.spell(own));
+  }
+
+  pub(crate) fn missing_as(&mut self, word: String) {
+    self.missing_of(vec![word]);
+  }
+
+  /// One of these, by the names that the user writes.
+  pub(crate) fn missing_of(&mut self, words: Vec<String>) {
+    if words.iter().any(|word| self.is_tried(word)) {
+      return;
+    }
+    let because = self.level().because.clone();
+    let word_at = |place: &Place| self.written.get(place).map(|written| written.word.clone());
+    let why = because.as_ref().and_then(word_at);
+    let place = because.unwrap_or_else(|| self.here());
+    let kind = Kind::Missing {
+      words,
+      because: why,
+    };
+    self.fault(&place, Part::Word, kind);
+  }
+
+  /// Whether an entry of this level has the word, by the name that the user writes, and was refused.
+  /// Its fault says more than another one. Without a fault it is the word of another group.
+  pub(crate) fn is_tried(&self, word: &str) -> bool {
+    let level = self.level();
+    let is_here = |place: Option<Place>| {
+      place.is_some_and(|place| place == level.place || level.also.contains(&place))
+    };
+    let entries = self.written.iter();
+    let mut refused =
+      entries.filter(|(place, entry)| entry.word == word && is_here(place.parent()));
+    refused.any(|(place, _)| self.faults.iter().any(|fault| fault.place.is_in(place)))
+  }
+
+  /// Runs, and forgets the faults of it.
+  pub(crate) fn unheard<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+    let before = self.faults.len();
+    let result = run(self);
+    self.faults.truncate(before);
+    result
+  }
+
+  /// Runs something that reads words which the user did not write, and then forgets where they
+  /// stood: their places are those of other words.
+  pub(crate) fn apart<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+    let written = std::mem::take(&mut self.written);
+    let result = run(self);
+    self.written = written;
+    result
+  }
+
+  /// Runs, and takes the first fault of it out.
+  pub(crate) fn caught(&mut self, run: impl FnOnce(&mut Self)) -> Option<Fault> {
+    let before = std::mem::take(&mut self.faults);
+    run(self);
+    let faults = std::mem::replace(&mut self.faults, before);
+    faults.into_iter().next()
+  }
+
+  /// Begins the next item.
+  pub(crate) fn item(&mut self, span: Span) -> Place {
+    self.items.push(span);
+    Place::new(self.items.len() as u32 - 1, Vec::new())
+  }
+
+  /// Runs inside a word. What its group calls the contexts goes before what the group above does.
+  pub(crate) fn inside<T>(&mut self, table: &Table, run: impl FnOnce(&mut Self) -> T) -> T {
+    let outer = self.contexts;
+    if !table.contexts.is_empty() {
+      self.contexts = table.contexts;
+    }
+    let value = run(self);
+    self.contexts = outer;
+    value
+  }
+
+  /// The contexts of the group that is read, for the texts.
+  pub(crate) fn top(&mut self, contexts: &'static [(&'static str, &'static str)]) -> bool {
+    self.contexts = contexts;
+    contexts.is_empty() || contexts.iter().any(|(name, _)| *name == self.context)
+  }
+
+  /// The places that have a word which this context has not.
+  pub(crate) fn contexts_of(&self, entry: &Entry) -> String {
+    Self::contexts_in(self.contexts, entry)
+  }
+
+  /// The places that have the word, as `table` calls them, which has the word as `name`.
+  pub(crate) fn contexts_at(&self, table: &Table, name: &str, entry: &Entry) -> String {
+    Self::contexts_in(table.contexts_at(name).unwrap_or(self.contexts), entry)
+  }
+
+  fn contexts_in(contexts: &[(&'static str, &'static str)], entry: &Entry) -> String {
+    let text = |name: &&'static str| {
+      let text = contexts.iter().find(|(context, _)| context == name);
+      text.map_or(*name, |(_, text)| text)
+    };
+    entry.only.iter().map(text).collect::<Vec<_>>().join(" or ")
+  }
+
+  pub(crate) fn open(&mut self, word: &str, place: Place) {
+    let word = word.to_owned();
+    self.levels.push(Level {
+      word,
+      place,
+      also: Vec::new(),
+      next: 0,
+      views: Vec::new(),
+      because: None,
+    });
+  }
+
+  /// The level is that of several entries, and these are the places of the others.
+  pub(crate) fn also(&mut self, places: Vec<Place>) {
+    self.level_mut().also = places;
+  }
+
+  /// Another attribute of the item goes on counting where the last one ended.
+  pub(crate) fn rename_level(&mut self, word: &str) {
+    self.level_mut().word = word.to_owned();
+  }
+
+  pub(crate) fn close(&mut self) {
+    self.levels.pop();
+  }
+
+  pub(crate) fn depth(&self) -> usize {
+    self.levels.len()
+  }
+
+  fn level(&self) -> &Level {
+    self
+      .levels
+      .last()
+      .expect("a level is open while a group is read")
+  }
+
+  fn level_mut(&mut self) -> &mut Level {
+    self
+      .levels
+      .last_mut()
+      .expect("a level is open while a group is read")
+  }
+
+  /// The place of the level.
+  pub(crate) fn here(&self) -> Place {
+    self.level().place.clone()
+  }
+
+  /// The place of the next entry.
+  pub(crate) fn next(&mut self) -> Place {
+    let level = self.level_mut();
+    level.next += 1;
+    level.place.child(level.next - 1)
+  }
+
+  pub(crate) fn enter(&mut self, place: &Place, word: &str, word_span: Span, value_span: Span) {
+    let written = Written {
+      word: word.to_owned(),
+      word_span,
+      value_span,
+      off: false,
+    };
+    self.written.insert(place.clone(), written);
+  }
+
+  pub(crate) fn value_at(&mut self, place: &Place, span: Span, off: bool) {
+    if let Some(written) = self.written.get_mut(place) {
+      written.value_span = span;
+      written.off = off;
+    }
+  }
+
+  /// Runs inside a group, whose names are then seen through it.
+  pub(crate) fn through<R>(
+    &mut self,
+    group: &'static Group,
+    run: impl FnOnce(&mut Self) -> R,
+  ) -> R {
+    self.level_mut().views.push(group);
+    let result = self.within(group, run);
+    self.level_mut().views.pop();
+    result
+  }
+
+  /// Runs in the context that a group is read in.
+  pub(crate) fn within<R>(&mut self, group: &Group, run: impl FnOnce(&mut Self) -> R) -> R {
+    let Some(context) = group.context else {
+      return run(self);
+    };
+    let old = (self.context, self.contexts);
+    (self.context, self.contexts) = (context, group.table.contexts);
+    let result = run(self);
+    (self.context, self.contexts) = old;
+    result
+  }
+
+  /// The groups of this level that are being read or written, the outermost first.
+  pub(crate) fn views(&self) -> Vec<&'static Group> {
+    self.level().views.clone()
+  }
+
+  /// Runs for an optional group that is there because of the word at `place`.
+  pub(crate) fn because<R>(&mut self, place: Place, run: impl FnOnce(&mut Self) -> R) -> R {
+    let old = self.level_mut().because.replace(place);
+    let result = run(self);
+    self.level_mut().because = old;
+    result
+  }
+
+  /// What the user writes for a group's own name.
+  pub(crate) fn spell(&self, own: &'static str) -> String {
+    let views = self.level().views.iter().rev();
+    views.fold(own, |name, group| group.outer(name)).to_owned()
+  }
+
+  /// The same, and `None` if the user does not have the word.
+  pub(crate) fn seen(&self, own: &'static str) -> Option<String> {
+    let mut views = self.level().views.iter().rev();
+    let name = views.try_fold(own, |name, group| {
+      group.shows(name).then(|| group.outer(name))
+    });
+    name.map(str::to_owned)
+  }
+
+  /// Whether a word says `false`, by its group's own name.
+  pub(crate) fn is_off(&self, own: &'static str, state: &State) -> bool {
+    match state {
+      State::No => false,
+      State::At(place) => self.written.get(place).is_some_and(|written| written.off),
+      State::Fixed => {
+        let mut name = own;
+        for group in self.level().views.iter().rev() {
+          if let Some(value) = group.fixed(name) {
+            return value == "false";
+          }
+          name = group.outer(name);
+        }
+        false
+      }
+    }
+  }
+}
