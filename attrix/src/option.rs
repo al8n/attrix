@@ -1,0 +1,100 @@
+//! What may be left out, and what stands in a box.
+
+use crate::{
+  cx::Cx,
+  place::State,
+  read::{Value, Word, Words},
+  table::{Forms, Table},
+};
+
+/// `None` if the word is not written.
+impl<T: Value> Value for Option<T> {
+  const FORMS: Forms = T::FORMS;
+  const REQUIRED: bool = false;
+  const REPEATS: bool = T::REPEATS;
+  const LISTED: bool = T::LISTED;
+  const MAIN: Option<&'static str> = T::MAIN;
+  const TABLES: () = T::TABLES;
+  type Draft = T::Draft;
+
+  fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    T::value_read(draft, word, cx);
+  }
+
+  fn value_nth(draft: &Self::Draft) -> u16 {
+    T::value_nth(draft)
+  }
+
+  fn value_state(draft: &Self::Draft) -> State {
+    T::value_state(draft)
+  }
+
+  fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
+    match T::value_state(&draft) {
+      State::No => Some(None),
+      _ => T::value_finish(draft, name, cx).map(Some),
+    }
+  }
+}
+
+/// What may hold itself has to be in a box, and then its draft is in one too.
+impl<T: Value> Value for Box<T> {
+  const FORMS: Forms = T::FORMS;
+  const REQUIRED: bool = T::REQUIRED;
+  const REPEATS: bool = T::REPEATS;
+  const LISTED: bool = T::LISTED;
+  const MAIN: Option<&'static str> = T::MAIN;
+  const TABLES: () = T::TABLES;
+  type Draft = Option<Box<T::Draft>>;
+
+  fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    T::value_read(draft.get_or_insert_default(), word, cx);
+  }
+
+  fn value_nth(draft: &Self::Draft) -> u16 {
+    draft.as_ref().map_or(0, |draft| T::value_nth(draft))
+  }
+
+  fn value_state(draft: &Self::Draft) -> State {
+    draft
+      .as_ref()
+      .map_or(State::No, |draft| T::value_state(draft))
+  }
+
+  fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
+    T::value_finish(
+      draft.map_or_else(T::Draft::default, |draft| *draft),
+      name,
+      cx,
+    )
+    .map(Box::new)
+  }
+}
+
+/// `None` if the user wrote none of its words.
+impl<G: Words> Words for Option<G> {
+  const RAW: Table = G::RAW;
+  const TABLE: Table = G::TABLE;
+  const REQUIRED: bool = false;
+  type Draft = G::Draft;
+
+  fn words_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    G::words_read(draft, word, cx);
+  }
+
+  fn words_state(draft: &Self::Draft, name: Option<&str>) -> State {
+    G::words_state(draft, name)
+  }
+
+  fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self> {
+    match G::words_state(&draft, None) {
+      State::At(place) => cx.because(place, |cx| G::words_finish(draft, cx)).map(Some),
+      _ => {
+        if cx.checks_fixes {
+          G::words_finish(draft, cx);
+        }
+        Some(None)
+      }
+    }
+  }
+}

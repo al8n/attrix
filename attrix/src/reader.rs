@@ -1,0 +1,250 @@
+//! The loop over the entries of a level, and where it goes on after a fault.
+
+use proc_macro2::{Delimiter, Group, TokenTree};
+use syn::{
+  Ident, LitBool, Token,
+  buffer::Cursor,
+  ext::IdentExt,
+  parse::{ParseBuffer, ParseStream, Parser, discouraged::Speculative},
+  token,
+};
+
+use crate::{
+  cx::{Cx, MAX_DEPTH},
+  fault::{Kind, Part},
+  near,
+  place::{Place, State},
+  read::{Form, Word},
+  table::{Forms, Table},
+};
+
+/// What takes a word that was found. Not generic, so that the loop is compiled once.
+pub(crate) type Take<'t> = &'t mut dyn FnMut(Word<'_>, &mut Cx);
+
+/// Reads the words of one level.
+pub(crate) fn words(table: &Table, input: ParseStream<'_>, cx: &mut Cx, take: Take<'_>) {
+  entries(input, cx, &mut |input, place, cx| {
+    entry(table, input, place, cx, take)
+  });
+}
+
+type One<'t> = &'t mut dyn FnMut(ParseStream<'_>, &Place, &mut Cx);
+
+fn entries(input: ParseStream<'_>, cx: &mut Cx, one: One<'_>) {
+  while !input.is_empty() {
+    let place = cx.next();
+    let start = input.fork();
+    let before = cx.faults().len();
+    if input.peek(Token![,]) {
+      cx.enter(&place, "", input.span(), input.span());
+      cx.fault(&place, Part::Word, Kind::Empty);
+    } else {
+      one(input, &place, cx);
+      to_its_end(input, &place, cx);
+    }
+    if cx.faults().len() > before {
+      go_on(input, &start);
+    }
+    // There is one, or this is the end.
+    let _ = input.parse::<Option<Token![,]>>();
+  }
+}
+
+/// Refuses what a reading has left before the next comma. No kind has to look for it.
+pub(crate) fn to_its_end(input: ParseStream<'_>, place: &Place, cx: &mut Cx) {
+  if !ends(input.cursor()) {
+    cx.fault_near(place, Part::Value, Kind::Comma, Some(input.span()));
+  }
+}
+
+fn ends(at: Cursor<'_>) -> bool {
+  at.eof() || at.punct().is_some_and(|(punct, _)| punct.as_char() == ',')
+}
+
+fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take: Take<'_>) {
+  let at = input.span();
+  let Ok(ident) = input.call(Ident::parse_any) else {
+    cx.enter(place, "", at, at);
+    return cx.fault(place, Part::Word, Kind::NotAWord);
+  };
+  let written = ident.unraw().to_string();
+  cx.enter(place, &written, ident.span(), ident.span());
+  let Some(entry) = table.entry(&written, Some(cx.context())) else {
+    let kind = near::refusal(table, &written, cx);
+    return cx.fault(place, Part::Word, kind);
+  };
+  if let Some(feature) = entry.off() {
+    let (feature, of) = (feature.name.to_owned(), feature.of.to_owned());
+    return cx.fault(
+      place,
+      Part::Word,
+      Kind::Feature {
+        word: written,
+        feature,
+        of,
+      },
+    );
+  }
+  let (is_eq, is_paren) = (input.peek(Token![=]), input.peek(token::Paren));
+  let form = match (is_eq, is_paren) {
+    (true, _) => Forms::EQ,
+    (_, true) => Forms::PAREN,
+    _ => Forms::ALONE,
+  };
+  if !entry.forms.has(form) {
+    return cx.fault(place, Part::Word, Kind::form(&written, entry.forms));
+  }
+  let word = |form| {
+    let state = State::At(place.clone());
+    Word {
+      name: &written,
+      written: &written,
+      state,
+      form,
+    }
+  };
+  if is_eq {
+    let _ = input.parse::<Token![=]>();
+    if ends(input.cursor()) {
+      return cx.fault(place, Part::Word, Kind::NoValue { word: written });
+    }
+    cx.value_at(place, input.span(), says_false(input));
+    take(word(Form::Eq(input)), cx);
+  } else if !is_paren {
+    take(word(Form::Alone), cx);
+  } else if cx.depth() == MAX_DEPTH {
+    cx.fault(place, Part::Word, Kind::TooDeep);
+  } else if let Ok((span, content)) = parenthesized(input) {
+    cx.value_at(place, span, false);
+    cx.open(&written, place.clone());
+    take(word(Form::Paren(&content)), cx);
+    if !content.is_empty() {
+      let kind = Kind::Value {
+        text: "nothing more was expected here".to_owned(),
+      };
+      cx.fault_near(place, Part::Value, kind, Some(content.span()));
+    }
+    cx.close();
+  }
+}
+
+fn says_false(input: ParseStream<'_>) -> bool {
+  let ahead = input.fork();
+  ahead.parse::<LitBool>().is_ok_and(|lit| !lit.value) && ends(ahead.cursor())
+}
+
+fn parenthesized<'a>(input: ParseStream<'a>) -> syn::Result<(proc_macro2::Span, ParseBuffer<'a>)> {
+  let content;
+  let paren = syn::parenthesized!(content in input);
+  Ok((paren.span.join(), content))
+}
+
+/// Goes to the comma behind an entry that has a fault.
+fn go_on(input: ParseStream<'_>, start: ParseStream<'_>) {
+  // A value that was read, and then refused, has found its comma. One that stopped on its way may
+  // stand before a comma that belongs to it, as the first one of `Map<A, B` does.
+  let found = behind(start.cursor());
+  if !ends(input.cursor()) || found > input.cursor() {
+    let _ = start.step(|from| Ok(((), behind(*from))));
+    input.advance_to(start);
+  }
+}
+
+/// The next comma that is neither between `<` and `>` nor among the arguments of a closure.
+fn behind(mut at: Cursor<'_>) -> Cursor<'_> {
+  let mut last = ' ';
+  while !ends(at) {
+    let Some((token, next)) = at.token_tree() else {
+      break;
+    };
+    at = next;
+    last = match token {
+      TokenTree::Punct(punct) => {
+        let close = match punct.as_char() {
+          '<' => Some(after_angle(at)),
+          '|' if last == '=' => Some(after_bar(at)),
+          _ => None,
+        };
+        // Without its other half it is an operator.
+        at = close.flatten().unwrap_or(at);
+        punct.as_char()
+      }
+      // `= move |a, b| ..`
+      TokenTree::Ident(ident) if ident == "move" => last,
+      _ => ' ',
+    };
+  }
+  at
+}
+
+/// Behind the `>` that belongs to the `<` before `at`.
+fn after_angle(mut at: Cursor<'_>) -> Option<Cursor<'_>> {
+  let (mut open, mut last) = (1usize, ' ');
+  while open > 0 {
+    let (token, next) = at.token_tree()?;
+    at = next;
+    let TokenTree::Punct(punct) = token else {
+      last = ' ';
+      continue;
+    };
+    match punct.as_char() {
+      '<' => open += 1,
+      '>' if last != '-' && last != '=' => open -= 1,
+      _ => {}
+    }
+    last = punct.as_char();
+  }
+  Some(at)
+}
+
+fn after_bar(mut at: Cursor<'_>) -> Option<Cursor<'_>> {
+  loop {
+    let (token, next) = at.token_tree()?;
+    at = next;
+    if matches!(token, TokenTree::Punct(punct) if punct.as_char() == '|') {
+      return Some(at);
+    }
+  }
+}
+
+/// Reads a value. If all of it is one group without delimiters, `read` gets what is in the group.
+pub(crate) fn undelimited<T>(
+  input: ParseStream<'_>,
+  read: impl FnOnce(ParseStream<'_>) -> syn::Result<T>,
+) -> syn::Result<T> {
+  let whole = |at: Cursor<'_>| match at.token_tree() {
+    Some((TokenTree::Group(group), next)) if group.delimiter() == Delimiter::None && ends(next) => {
+      Some(group)
+    }
+    _ => None,
+  };
+  let Some(mut group) = whole(input.cursor()) else {
+    return read(input);
+  };
+  input.parse::<TokenTree>()?;
+  while let Some(inner) = alone(&group) {
+    group = inner;
+  }
+  // In parentheses, so that an error at the end of it has a span.
+  let mut parens = Group::new(Delimiter::Parenthesis, group.stream());
+  parens.set_span(group.span());
+  let parser = |input: ParseStream<'_>| {
+    let (_, content) = parenthesized(input)?;
+    let value = read(&content)?;
+    if content.is_empty() {
+      Ok(value)
+    } else {
+      Err(content.error("expected `,`"))
+    }
+  };
+  parser.parse2(TokenTree::Group(parens).into())
+}
+
+/// The group without delimiters that is all there is in another one.
+fn alone(group: &Group) -> Option<Group> {
+  let mut tokens = group.stream().into_iter();
+  match (tokens.next(), tokens.next()) {
+    (Some(TokenTree::Group(inner)), None) if inner.delimiter() == Delimiter::None => Some(inner),
+    _ => None,
+  }
+}

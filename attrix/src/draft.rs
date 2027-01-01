@@ -1,0 +1,127 @@
+//! What is known of a word until all words are read.
+
+use crate::{
+  cx::Cx,
+  fault::{Kind, Part},
+  place::State,
+  read::{Form, Word, Words},
+  reader,
+};
+
+/// Of a word that stands once.
+#[derive(Clone)]
+pub struct Slot<T> {
+  value: Option<T>,
+  state: State,
+}
+
+impl<T> Default for Slot<T> {
+  fn default() -> Self {
+    Self {
+      value: None,
+      state: State::No,
+    }
+  }
+}
+
+impl<T> Slot<T> {
+  /// A second one is refused, and still read, so that reading goes on behind it.
+  pub fn read(
+    &mut self,
+    word: Word<'_>,
+    cx: &mut Cx,
+    read: impl FnOnce(&Word<'_>, &mut Cx) -> Option<T>,
+  ) {
+    if self.state == State::No {
+      self.state = word.state.clone();
+      self.value = read(&word, cx);
+    } else {
+      twice(&word, cx);
+      cx.unheard(|cx| read(&word, cx));
+    }
+  }
+
+  pub fn state(&self) -> State {
+    self.state.clone()
+  }
+
+  /// The value of a word that has to be there.
+  pub fn finish(self, name: &'static str, cx: &mut Cx) -> Option<T> {
+    if self.state == State::No {
+      cx.missing(name);
+    }
+    self.value
+  }
+
+  /// The value of a word that may be left out.
+  pub fn finish_or(self, without: T) -> Option<T> {
+    if self.state == State::No {
+      Some(without)
+    } else {
+      self.value
+    }
+  }
+}
+
+fn twice(word: &Word<'_>, cx: &mut Cx) {
+  let place = word.place(cx);
+  cx.fault(
+    &place,
+    Part::Word,
+    Kind::Twice {
+      word: word.written.to_owned(),
+    },
+  );
+}
+
+/// Of a word that holds a group. `D` is the group's own draft.
+#[derive(Clone, Default)]
+pub struct Nested<D> {
+  state: State,
+  written: String,
+  draft: D,
+}
+
+impl<D: Default + Clone> Nested<D> {
+  /// `main`: the word of the group that `= value` sets.
+  pub fn read<G: Words<Draft = D>>(
+    &mut self,
+    word: Word<'_>,
+    main: Option<&'static str>,
+    cx: &mut Cx,
+  ) {
+    if self.state != State::No {
+      twice(&word, cx);
+      return cx.unheard(|cx| Self::default().read::<G>(word, main, cx));
+    }
+    self.state = word.state.clone();
+    self.written = word.written.to_owned();
+    let draft = &mut self.draft;
+    match (word.form, main) {
+      (Form::Paren(input), _) => {
+        reader::words(&G::TABLE, input, cx, &mut |word, cx| {
+          G::words_read(draft, word, cx)
+        });
+      }
+      (Form::Eq(_), Some(main)) => G::words_read(draft, word.named(main), cx),
+      // The table gives no `=` to a group without a main word.
+      (Form::Eq(_), None) | (Form::Alone, _) => {}
+    }
+  }
+
+  pub fn state(&self) -> State {
+    self.state.clone()
+  }
+
+  pub fn finish<G: Words<Draft = D>>(self, name: &'static str, cx: &mut Cx) -> Option<G> {
+    if self.state == State::No {
+      cx.missing(name);
+      return None;
+    }
+    let place = self.state.at().cloned().unwrap_or_else(|| cx.here());
+    cx.open(&self.written, place);
+    let value = G::words_finish(self.draft, cx);
+    cx.close();
+    value
+  }
+}

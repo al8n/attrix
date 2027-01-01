@@ -1,0 +1,152 @@
+//! The ways in: attributes, the arguments of an attribute macro, and tokens.
+
+use proc_macro2::{Span, TokenStream};
+use syn::{
+  Attribute, MacroDelimiter, Meta,
+  ext::IdentExt,
+  parse::{ParseStream, Parser},
+  spanned::Spanned,
+};
+
+use crate::{
+  cx::Cx,
+  fault::{Kind, Part},
+  place::Place,
+  read::Words,
+  reader,
+};
+
+/// Reads all attributes of one item that have one of the `names`, as one.
+///
+/// `at` is the item's span, for a word that is missing where there is no attribute. An attribute
+/// without parentheses says nothing.
+pub fn read_attributes<G: Words>(
+  names: &[&str],
+  at: Span,
+  attrs: &[Attribute],
+  cx: &mut Cx,
+) -> Option<G> {
+  let mut ours = Vec::new();
+  for attr in attrs {
+    let Some(name) = attr
+      .path()
+      .get_ident()
+      .map(|ident| ident.unraw().to_string())
+    else {
+      continue;
+    };
+    if names.contains(&name.as_str()) {
+      ours.push((name, attr));
+    }
+  }
+  let first = ours
+    .first()
+    .map_or(names.first().copied(), |(name, _)| Some(name));
+  read_item::<G>(first.unwrap_or_default(), at, cx, |root, draft, cx| {
+    for (name, attr) in &ours {
+      cx.rename_level(name);
+      match &attr.meta {
+        Meta::Path(_) => {}
+        Meta::List(list) if matches!(list.delimiter, MacroDelimiter::Paren(_)) => {
+          let parser = |input: ParseStream<'_>| {
+            read_words::<G>(input, draft, cx);
+            Ok(())
+          };
+          let read = list.parse_args_with(parser);
+          left_over(read, root, cx);
+        }
+        meta => cx.fault_near(root, Part::Word, Kind::Attribute, Some(meta.span())),
+      }
+    }
+  })
+}
+
+/// Reads tokens that stand between the parentheses of `name(..)`.
+pub fn read_group<G: Words>(name: &str, at: Span, tokens: TokenStream, cx: &mut Cx) -> Option<G> {
+  read_item::<G>(name, at, cx, |root, draft, cx| {
+    let parser = |input: ParseStream<'_>| {
+      read_words::<G>(input, draft, cx);
+      Ok(())
+    };
+    let read = parser.parse2(tokens);
+    left_over(read, root, cx);
+  })
+}
+
+fn read_words<G: Words>(input: ParseStream<'_>, draft: &mut G::Draft, cx: &mut Cx) {
+  reader::words(&G::TABLE, input, cx, &mut |word, cx| {
+    G::words_read(draft, word, cx)
+  });
+}
+
+/// Tokens that a kind left in parentheses it opened itself. Only `syn` has seen them.
+fn left_over(read: syn::Result<()>, root: &Place, cx: &mut Cx) {
+  if let Err(error) = read {
+    if cx.faults().is_empty() {
+      let kind = Kind::Value {
+        text: error.to_string(),
+      };
+      cx.fault_near(root, Part::Value, kind, Some(error.span()));
+    }
+  }
+}
+
+fn read_item<G: Words>(
+  name: &str,
+  at: Span,
+  cx: &mut Cx,
+  read: impl FnOnce(&Place, &mut G::Draft, &mut Cx),
+) -> Option<G> {
+  let root = cx.item(at);
+  cx.open(name, root.clone());
+  let value = if cx.top(G::TABLE.contexts) {
+    let mut draft = G::Draft::default();
+    read(&root, &mut draft, cx);
+    G::words_finish(draft, cx)
+  } else {
+    let text = format!(
+      "`{}` is not read in the context `{}`",
+      G::TABLE.of,
+      cx.context()
+    );
+    cx.fault(&root, Part::Word, Kind::Mistake { text });
+    None
+  };
+  cx.close();
+  value
+}
+
+/// Reads every value that `G`, and the groups flattened into it at any depth, give with `fix`.
+///
+/// Such a value is otherwise read in the crate of the macro's user. Call this in a test. A group
+/// that stands in the parentheses of a word is not looked at; it has its own call.
+///
+/// # Errors
+///
+/// Every value that cannot be read, or not to its end.
+pub fn check_fixes<G: Words>() -> syn::Result<()> {
+  let contexts = G::TABLE.contexts.iter().map(|(name, _)| *name);
+  let contexts: Vec<_> = if contexts.len() == 0 {
+    vec![""]
+  } else {
+    contexts.collect()
+  };
+  let mut all: Option<syn::Error> = None;
+  for context in contexts {
+    let mut cx = Cx::new(context);
+    cx.checks_fixes = true;
+    read_item::<G>(G::TABLE.of, Span::call_site(), &mut cx, |_, _, _| {});
+    for fault in cx
+      .faults()
+      .iter()
+      .filter(|fault| matches!(fault.kind(), Kind::Fix { .. }))
+    {
+      let error = syn::Error::new(Span::call_site(), fault);
+      match &mut all {
+        Some(all) => all.combine(error),
+        None => all = Some(error),
+      }
+    }
+  }
+  all.map_or(Ok(()), Err)
+}

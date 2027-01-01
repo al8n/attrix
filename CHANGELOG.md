@@ -7,3 +7,7 @@ New entries go under `## Unreleased`. A release renames that section to `## X.Y.
 opens a new, empty `## Unreleased` above it.
 
 ## Unreleased
+
+- Tables of words, and a check at compile time that no word is there twice.
+- Reading of attributes through a table: every fault with its place, near names, rules between words,
+  words that a layer hides, renames or fixes.
