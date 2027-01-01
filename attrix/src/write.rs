@@ -489,21 +489,20 @@ pub fn group<G: Words>(group: &'static Group, value: &G, out: &mut Writer, cx: &
 /// are written for the value, and refuses the value if that gives another one.
 fn check_fixed<G: Words>(group: &'static Group, value: &G, items: Vec<Item>, cx: &mut Cx) {
   let all = level(value, cx);
-  let mut seen = Writer {
+  let mut views = cx.views();
+  views.push(group);
+  let own = |name: &'static str, views: &[&'static Group]| {
+    let mut views = views.iter();
+    views.try_fold(name, |name, view| view.inner(name))
+  };
+  let seen = Writer {
     items,
     ..Writer::default()
   };
-  let rename = |seen: &mut Writer, views: &[&'static Group]| {
-    for item in &mut seen.items {
-      let own = views
-        .iter()
-        .try_fold(item.name, |name, view| view.inner(name));
-      item.name = own.unwrap_or(item.name);
-    }
-  };
-  rename(&mut seen, &cx.views());
-  let seen = &mut seen.settle_in(group.table, &mut vec![group], cx);
-  rename(seen, &[group]);
+  let mut seen = seen.settle_in(group.table, &mut views, cx);
+  for item in &mut seen.items {
+    item.name = own(item.name, &views).unwrap_or(item.name);
+  }
   let seen = seen.tokens();
   let mut again = None;
   let read = |cx: &mut Cx| {
@@ -518,6 +517,14 @@ fn check_fixed<G: Words>(group: &'static Group, value: &G, items: Vec<Item>, cx:
     };
     // What is left over is refused in the loop.
     let _ = parser.parse2(seen);
+    // The layers above may give words of this group too.
+    for (i, view) in views[..views.len() - 1].iter().enumerate() {
+      for (name, value) in view.fix {
+        if let Some(name) = own(name, &views[i + 1..]) {
+          crate::group::fix::<G>(group, &mut draft, name, value, cx);
+        }
+      }
+    }
     again = crate::group::finish_group(group, draft, cx).map(|value: G| level(&value, cx));
     cx.close();
   };

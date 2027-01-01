@@ -108,7 +108,8 @@ pub fn finish_group_or<G: Words>(
   }
 }
 
-fn fix<G: Words>(
+/// Gives the group's own word `name` the value of a layer.
+pub(crate) fn fix<G: Words>(
   group: &'static Group,
   draft: &mut G::Draft,
   name: &'static str,
@@ -120,7 +121,7 @@ fn fix<G: Words>(
     return;
   };
   let here = cx.here();
-  let fault = cx.caught(|cx| {
+  let mut read = |cx: &mut Cx| {
     let parser = |input: ParseStream<'_>| {
       let (taken, form) = match input.is_empty() {
         true => (Forms::ALONE, Form::Alone),
@@ -162,7 +163,9 @@ fn fix<G: Words>(
         },
       );
     }
-  });
+  };
+  // The user wrote no word of the value, so none of them has a place.
+  let fault = cx.apart(|cx| cx.caught(&mut read));
   if let Some(fault) = fault {
     let (word, value, text) = (name.to_owned(), value.to_owned(), fault.to_string());
     cx.fault(&here, Part::Word, Kind::Fix { word, value, text });
