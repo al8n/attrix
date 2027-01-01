@@ -110,6 +110,15 @@ pub enum Kind {
     /// The forms that it takes, as they are written.
     takes: Vec<String>,
   },
+  /// The item is none that the macro is for.
+  Shape {
+    /// The attribute, or what the macro's author calls it.
+    of: String,
+    /// What it is for.
+    right: String,
+    /// What the item is.
+    there: String,
+  },
   /// There is a `=` and nothing after it.
   NoValue {
     /// The word.
@@ -310,6 +319,7 @@ impl Fault {
       Kind::NotWith { word, other } => format!("`{word}` cannot stand beside `{other}`"),
       Kind::NotHere { word } => format!("`{word}` cannot be written here"),
       Kind::Form { takes, .. } => format!("write {}", names(takes, " or ")),
+      Kind::Shape { of, right, there } => format!("{of} is for {right}, and this is {there}"),
       Kind::NoValue { word } => format!("`{word} =` has no value"),
       Kind::Value { text } => text.clone(),
       Kind::NotAWord => "expected a word".to_owned(),

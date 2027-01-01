@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream};
 
 use crate::{
   fault::{Fault, Kind, Part},
+  item::Levels,
   place::{Place, State},
   table::{Entry, Group, Step, Table},
 };
@@ -71,6 +72,12 @@ pub struct Cx {
   errors: Vec<syn::Error>,
   /// Reads the fixed words of optional groups also where nobody wrote a word of the group.
   pub(crate) checks_fixes: bool,
+  /// The words of the item that is read next, if they are no attribute of it.
+  pub(crate) args: Option<TokenStream>,
+  /// The groups of the items around the one that is read, the outermost first.
+  above: Levels,
+  /// Gives those of its elements.
+  below: Option<fn(&mut Levels)>,
 }
 
 impl Default for Cx {
@@ -91,6 +98,9 @@ impl Cx {
       faults: Vec::new(),
       errors: Vec::new(),
       checks_fixes: false,
+      args: None,
+      above: Vec::new(),
+      below: None,
     }
   }
 
@@ -146,8 +156,8 @@ impl Cx {
     &self.faults
   }
 
-  /// All that is wrong so far, each at its token, and then the author's own errors. `None` if nothing
-  /// is wrong.
+  /// All that is wrong so far, each at its token and in the order of the items, and then the author's
+  /// own errors. `None` if nothing is wrong.
   pub fn error(&self) -> Option<syn::Error> {
     let errors = |fault: &Fault| {
       let span = fault
@@ -159,7 +169,10 @@ impl Cx {
       });
       std::iter::once(syn::Error::new(span, fault)).chain(first)
     };
-    let faults = self.faults.iter().flat_map(errors);
+    // The words of a type are read before its elements, and its shape is looked at behind them.
+    let mut faults: Vec<_> = self.faults.iter().collect();
+    faults.sort_by_key(|fault| fault.place.item());
+    let faults = faults.into_iter().flat_map(errors);
     let mut errors = faults.chain(self.errors.iter().cloned());
     let first = errors.next()?;
     Some(errors.fold(first, |mut all, error| {
@@ -343,8 +356,60 @@ impl Cx {
 
   /// Begins the next item.
   pub(crate) fn item(&mut self, span: Span) -> Place {
-    self.items.push(span);
-    Place::new(self.items.len() as u32 - 1, Vec::new())
+    Place::new(self.reserve(1, span), Vec::new())
+  }
+
+  /// Gives the next `count` numbers to one item and its elements, and returns the first.
+  pub(crate) fn reserve(&mut self, count: u32, span: Span) -> u32 {
+    let first = self.items.len();
+    self.items.resize(first + count as usize, span);
+    first as u32
+  }
+
+  /// Says where an element stands.
+  pub(crate) fn set_item(&mut self, number: u32, span: Span) {
+    if let Some(item) = self.items.get_mut(number as usize) {
+      *item = span;
+    }
+  }
+
+  /// Runs for the words of an item that has elements.
+  pub(crate) fn above_of<R>(
+    &mut self,
+    levels: fn(&mut Levels),
+    run: impl FnOnce(&mut Self) -> R,
+  ) -> R {
+    let old = self.below.replace(levels);
+    let result = run(self);
+    self.below = old;
+    result
+  }
+
+  /// Runs for the elements of an item that has these words.
+  pub(crate) fn under<R>(
+    &mut self,
+    level: (&'static Table, &'static str),
+    run: impl FnOnce(&mut Self) -> R,
+  ) -> R {
+    self.above.push(level);
+    let result = run(self);
+    self.above.pop();
+    result
+  }
+
+  /// The kind of item around this one or in it that has the word.
+  pub(crate) fn at_another_item(&self, word: &str) -> Option<&'static str> {
+    if self.levels.len() != 1 {
+      return None;
+    }
+    let mut all: Levels = self.above.iter().rev().copied().collect();
+    if let Some(below) = self.below {
+      below(&mut all);
+    }
+    let mut all = all.into_iter();
+    all
+      .find(|(table, _)| table.entry(word, None).is_some())
+      .map(|(_, at)| at)
   }
 
   /// Runs inside a word. What its group calls the contexts goes before what the group above does.

@@ -13,7 +13,7 @@ use crate::{
   fault::{Kind, Part},
   group::table_of,
   place::Place,
-  read::Words,
+  read::{Grouped, Words},
   reader,
 };
 
@@ -24,6 +24,17 @@ use crate::{
 pub fn read_attributes<G: Words>(
   names: &[&str],
   at: Span,
+  attrs: &[Attribute],
+  cx: &mut Cx,
+) -> Option<G> {
+  let root = cx.item(at);
+  read_attributes_of(names, &root, attrs, cx)
+}
+
+/// The same for an item that has its place.
+pub(crate) fn read_attributes_of<G: Words>(
+  names: &[&str],
+  root: &Place,
   attrs: &[Attribute],
   cx: &mut Cx,
 ) -> Option<G> {
@@ -43,7 +54,7 @@ pub fn read_attributes<G: Words>(
   let first = ours
     .first()
     .map_or(names.first().copied(), |(name, _)| Some(name));
-  read_item::<G>(first.unwrap_or_default(), at, cx, |root, draft, cx| {
+  read_top::<G>(first.unwrap_or_default(), root, cx, |draft, cx| {
     for (name, attr) in &ours {
       cx.rename_level(name);
       match &attr.meta {
@@ -64,7 +75,19 @@ pub fn read_attributes<G: Words>(
 
 /// Reads tokens that stand between the parentheses of `name(..)`.
 pub fn read_group<G: Words>(name: &str, at: Span, tokens: TokenStream, cx: &mut Cx) -> Option<G> {
-  read_item::<G>(name, at, cx, |root, draft, cx| {
+  let root = cx.item(at);
+  read_args_of(&[name], &root, tokens, cx)
+}
+
+/// The same for an item that has its place.
+pub(crate) fn read_args_of<G: Words>(
+  names: &[&str],
+  root: &Place,
+  tokens: TokenStream,
+  cx: &mut Cx,
+) -> Option<G> {
+  let name = names.first().copied().unwrap_or_default();
+  read_top::<G>(name, root, cx, |draft, cx| {
     let parser = |input: ParseStream<'_>| {
       read_words::<G>(input, draft, cx);
       Ok(())
@@ -92,17 +115,16 @@ fn left_over(read: syn::Result<()>, root: &Place, cx: &mut Cx) {
   }
 }
 
-fn read_item<G: Words>(
+fn read_top<G: Words>(
   name: &str,
-  at: Span,
+  root: &Place,
   cx: &mut Cx,
-  read: impl FnOnce(&Place, &mut G::Draft, &mut Cx),
+  read: impl FnOnce(&mut G::Draft, &mut Cx),
 ) -> Option<G> {
-  let root = cx.item(at);
   cx.open(name, root.clone());
   let value = if cx.top(G::TABLE.contexts) {
     let mut draft = G::Draft::default();
-    read(&root, &mut draft, cx);
+    read(&mut draft, cx);
     G::words_finish(draft, cx)
   } else {
     let text = format!(
@@ -110,7 +132,7 @@ fn read_item<G: Words>(
       G::TABLE.of,
       cx.context()
     );
-    cx.fault(&root, Part::Word, Kind::Mistake { text });
+    cx.fault(root, Part::Word, Kind::Mistake { text });
     None
   };
   cx.close();
@@ -125,7 +147,11 @@ fn read_item<G: Words>(
 /// # Errors
 ///
 /// Every value that cannot be read, or not to its end.
-pub fn check_fixes<G: Words>() -> syn::Result<()> {
+pub fn check_fixes<G: Grouped>() -> syn::Result<()> {
+  check_fixes_of::<G::Group>()
+}
+
+fn check_fixes_of<G: Words>() -> syn::Result<()> {
   let contexts = G::TABLE.contexts.iter().map(|(name, _)| *name);
   let contexts: Vec<_> = if contexts.len() == 0 {
     vec![""]
@@ -136,7 +162,8 @@ pub fn check_fixes<G: Words>() -> syn::Result<()> {
   for context in contexts {
     let mut cx = Cx::new(context);
     cx.checks_fixes = true;
-    read_item::<G>(G::TABLE.of, Span::call_site(), &mut cx, |_, _, _| {});
+    let root = cx.item(Span::call_site());
+    read_top::<G>(G::TABLE.of, &root, &mut cx, |_, _| {});
     for fault in cx
       .faults()
       .iter()

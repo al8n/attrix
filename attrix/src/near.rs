@@ -72,11 +72,11 @@ fn at_another_place(table: &Table, word: &str, cx: &Cx) -> Option<Kind> {
       at: (*at).to_owned(),
     });
   }
-  let entry = table.entry(word, None)?;
-  Some(Kind::Elsewhere {
-    word: owned,
-    at: cx.contexts_at(table, word, entry),
-  })
+  let at = match table.entry(word, None) {
+    Some(entry) => cx.contexts_at(table, word, entry),
+    None => cx.at_another_item(word)?.to_owned(),
+  };
+  Some(Kind::Elsewhere { word: owned, at })
 }
 
 /// Why a name is no word of a table in the context that is read.
