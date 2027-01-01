@@ -293,3 +293,31 @@ fn a_rule_belongs_to_its_field_alone() {
   assert!(read::<SharedInB>("mode").is_ok());
   assert!(read::<HiddenInB>("mode").is_ok());
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Node<X: Words = ()> {
+  #[attrix(default = Self::LIMIT)]
+  limit: u8,
+  #[attrix(default = "Self::name")]
+  name: u8,
+  child: Option<Box<Self>>,
+  #[attrix(flatten)]
+  extra: X,
+}
+
+impl<X: Words> Node<X> {
+  const LIMIT: u8 = 9;
+
+  fn name() -> u8 {
+    7
+  }
+}
+
+#[test]
+fn self_is_the_type_of_the_author() {
+  let node = read::<Node>("child(limit = 3, child)").expect("right");
+  let child = node.child.expect("written");
+  let last = child.child.expect("written");
+  assert_eq!((node.limit, child.limit, last.limit), (9, 3, 9));
+  assert_eq!(last.name, 7);
+}

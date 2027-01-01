@@ -7,13 +7,18 @@ use syn::{
   parse::{Parse, ParseStream},
 };
 
-use crate::input::{self, Name, Without};
+use crate::{
+  input::{self, Name, Without},
+  own_self,
+};
 
 /// What stands on the type itself.
 pub struct Container {
   pub ident: Ident,
   pub vis: Visibility,
   pub generics: Generics,
+  /// What `Self` is for the author.
+  pub own_self: TokenStream,
   pub names: Vec<Name>,
   pub contexts: Vec<(Name, String)>,
   pub elsewhere: Vec<(Type, String)>,
@@ -42,6 +47,7 @@ impl Container {
       ident: input.ident.clone(),
       vis: input.vis.clone(),
       generics: input.generics.clone(),
+      own_self: own_self::name(&input.ident, &input.generics),
       names,
       contexts,
       elsewhere,

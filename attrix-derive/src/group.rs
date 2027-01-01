@@ -7,6 +7,7 @@ use syn::{GenericParam, TypeParamBound};
 use crate::{
   input::Without,
   model::{Body, Container, Own, mixed},
+  own_self,
 };
 
 pub fn expand(of: &Container, body: &Body) -> TokenStream {
@@ -46,6 +47,8 @@ fn draft(of: &Container, body: &Body) -> TokenStream {
       return None;
     };
     let ty = &own.ty;
+    // A path in quotes was no token of the input.
+    let value = own_self::in_tokens(value.clone(), &of.own_self);
     Some(quote!(fn #ident() -> #ty { #value }))
   });
   let defaults: Vec<_> = defaults.collect();
