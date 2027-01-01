@@ -25,3 +25,4 @@ opens a new, empty `## Unreleased` above it.
 - A flattened group may stand in a `Box`, and a group in a word may call the contexts by names of its
   own.
 - `no_alone`, and `allow_same` for a `List` or an `Each` in which the same may stand twice.
+- `Cx::places` gives the places of a word, for the checks that an author makes after the reading.

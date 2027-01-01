@@ -131,6 +131,22 @@ impl Cx {
     }
   }
 
+  /// The places where a word was written in an item, by the words that lead to it, as the user wrote
+  /// them: `["get", "name"]`. For a check that the author makes after the reading.
+  pub fn places(&self, item: u32, words: &[&str]) -> Vec<&Place> {
+    let leads = |place: &Place| {
+      let mut at = place.clone();
+      words.iter().rev().all(|word| {
+        let is_it = self.written.get(&at).is_some_and(|it| it.word == *word);
+        at = at.parent().unwrap_or_default();
+        is_it
+      })
+    };
+    let all = self.written.keys();
+    let all = all.filter(|place| place.item() == item && place.path().len() == words.len());
+    all.filter(|place| leads(place)).collect()
+  }
+
   /// Adds a fault. Of one entry only the first is kept, since the others follow from it; what is
   /// missing follows from nothing.
   pub(crate) fn fault(&mut self, place: &Place, part: Part, kind: Kind) {

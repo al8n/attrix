@@ -186,3 +186,22 @@ fn a_nested_group_has_the_contexts_of_its_word() {
     ]
   );
 }
+
+#[test]
+fn the_places_of_a_word() {
+  let source =
+    "get(by = a), optional(list(loud)), get(name = b, by = c), optional(loud), needed(ty = T)";
+  let mut cx = Cx::default();
+  let at = proc_macro2::Span::call_site();
+  let tokens = source.parse().expect("tokens");
+  attrix::read_group::<Joined>("x", at, tokens, &mut cx).expect("right");
+  let places = |words: &[&str]| {
+    let places = cx.places(0, words).into_iter();
+    places.map(ToString::to_string).collect::<Vec<_>>()
+  };
+  assert_eq!(places(&["get"]), ["0/0", "0/2"]);
+  assert_eq!(places(&["get", "by"]), ["0/0.0", "0/2.1"]);
+  assert_eq!(places(&["optional", "list", "loud"]), ["0/1.0.0"]);
+  assert_eq!(places(&["optional", "loud"]), ["0/3.0"]);
+  assert!(places(&["by"]).is_empty() && cx.places(1, &["get"]).is_empty());
+}
