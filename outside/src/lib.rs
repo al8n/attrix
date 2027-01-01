@@ -1,6 +1,9 @@
 //! Words of every kind that holds syntax, without a feature of `syn` that attrix does not turn on.
 
-use attrix::{Attrix, Attrs, Bounds, Each, Flag, Func, Given, List, Named, Typed, WordsOf, syn};
+use attrix::{
+  Attrix, Attrs, Bounds, Docs, Each, Fields, Flag, Func, Given, List, Named, Params, Place, Typed,
+  Used, WordsOf, syn,
+};
 
 /// A struct.
 #[derive(Attrix, Clone)]
@@ -30,4 +33,32 @@ pub struct Code {
 pub enum Kind {
   One,
   Two { ty: syn::Type },
+}
+
+/// A whole item.
+#[derive(Attrix, Clone, Debug)]
+#[attrix(name = view, on = syn::DeriveInput, shapes(struct))]
+pub struct Item {
+  #[attrix(item)]
+  pub at: Place,
+  #[attrix(item)]
+  pub docs: Docs,
+  #[attrix(item)]
+  pub names: Params<syn::Ident>,
+  #[attrix(item)]
+  pub fields: Fields<Field>,
+}
+
+/// A field of it.
+#[derive(Attrix, Clone, Debug)]
+#[attrix(name = view, on = syn::Field)]
+pub struct Field {
+  #[attrix(item)]
+  pub name: Option<syn::Ident>,
+  pub skip: Flag,
+}
+
+/// What a type uses.
+pub fn used(generics: &syn::Generics, ty: &syn::Type) -> String {
+  format!("{:?}", Used::of(generics, [ty]))
 }
