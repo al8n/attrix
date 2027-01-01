@@ -7,7 +7,7 @@ use proc_macro2::Span;
 use crate::{
   fault::{Fault, Kind, Part},
   place::{Place, State},
-  table::{Entry, Group, Table},
+  table::{Entry, Group, Step, Table},
 };
 
 /// The levels of parentheses that an attribute may have, its own included.
@@ -99,6 +99,38 @@ impl Cx {
     self.context
   }
 
+  /// Runs in another context, and comes back: the fields of a type are read in another one than the
+  /// type, and all of their faults are one error.
+  ///
+  /// ```
+  /// # use attrix::{Attrix, Cx, Flag, syn};
+  /// #[derive(Attrix, Clone)]
+  /// #[attrix(name = view, contexts(on_type = "a type", on_field = "a field"))]
+  /// struct View {
+  ///   #[attrix(only(on_field))]
+  ///   skip: Flag,
+  /// }
+  ///
+  /// fn read(item: &syn::ItemStruct) -> syn::Result<()> {
+  ///   let mut cx = Cx::new("on_type");
+  ///   View::read_attributes(item.ident.span(), &item.attrs, &mut cx);
+  ///   cx.in_context("on_field", |cx| {
+  ///     for field in &item.fields {
+  ///       View::read_attributes(syn::spanned::Spanned::span(field), &field.attrs, cx);
+  ///     }
+  ///   });
+  ///   cx.finish(Some(()))
+  /// }
+  /// # let item = syn::parse_str("#[view(skip)] struct S { #[view(skip)] a: u8 }").unwrap();
+  /// # assert_eq!(read(&item).unwrap_err().to_string(), "`skip` is for a field");
+  /// ```
+  pub fn in_context<R>(&mut self, context: &'static str, run: impl FnOnce(&mut Self) -> R) -> R {
+    let old = std::mem::replace(&mut self.context, context);
+    let result = run(self);
+    self.context = old;
+    result
+  }
+
   /// Adds an error of the macro's author.
   pub fn add(&mut self, error: syn::Error) {
     self.errors.push(error);
@@ -168,9 +200,19 @@ impl Cx {
     }
   }
 
-  /// The places where a word was written in an item, by the words that lead to it, as the user wrote
-  /// them: `["get", "name"]`. For a check that the author makes after the reading.
-  pub fn places(&self, item: u32, words: &[&str]) -> Vec<&Place> {
+  /// The places where a word was written below `around`, by the words that lead to it, as the user
+  /// wrote them: `["get", "name"]`. For a check that the author makes after the reading.
+  ///
+  /// `around` is an item, `Place::new(0, vec![])`, or a word of it, as a
+  /// [`Given`](crate::Given) has it. One that several entries made has several places:
+  ///
+  /// ```
+  /// # use attrix::{Cx, Given, Place};
+  /// fn places<'cx, T>(given: &Given<T>, word: &str, cx: &'cx Cx) -> Vec<&'cx Place> {
+  ///   given.places().flat_map(|place| cx.places(place, &[word])).collect()
+  /// }
+  /// ```
+  pub fn places(&self, around: &Place, words: &[&str]) -> Vec<&Place> {
     let leads = |place: &Place| {
       let mut at = place.clone();
       words.iter().rev().all(|word| {
@@ -179,9 +221,13 @@ impl Cx {
         is_it
       })
     };
-    let all = self.written.keys();
-    let all = all.filter(|place| place.item() == item && place.path().len() == words.len());
-    all.filter(|place| leads(place)).collect()
+    let depth = around.path().len() + words.len();
+    let below = self.written.range(around..);
+    let below = below.take_while(|(place, _)| place.is_in(around));
+    let all = below.map(|(place, _)| place);
+    all
+      .filter(|place| place.path().len() == depth && leads(place))
+      .collect()
   }
 
   /// Adds a fault. Of one entry only the first is kept, since the others follow from it; what is
@@ -442,6 +488,28 @@ impl Cx {
     };
     let old = (self.context, self.contexts);
     (self.context, self.contexts) = (context, group.table.contexts);
+    let result = run(self);
+    (self.context, self.contexts) = old;
+    result
+  }
+
+  /// Runs for what stands in the parentheses of a word, in the context that the word's group is
+  /// read in.
+  pub(crate) fn below<R>(
+    &mut self,
+    table: &'static Table,
+    word: &str,
+    run: impl FnOnce(&mut Self) -> R,
+  ) -> R {
+    let (mut table, mut word) = (table, word);
+    let old = (self.context, self.contexts);
+    while let Some(Step::Group(index, name)) = table.step(word, Some(self.context)) {
+      let group = &table.groups[index];
+      if let Some(context) = group.context {
+        (self.context, self.contexts) = (context, group.table.contexts);
+      }
+      (table, word) = (group.table, name);
+    }
     let result = run(self);
     (self.context, self.contexts) = old;
     result

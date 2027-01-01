@@ -36,3 +36,7 @@ opens a new, empty `## Unreleased` above it.
   `word = ..`.
 - `Named` and maps: values under names that the user chooses. `rest` takes the words that no table
   knows, and `Any` is a word of which nothing is known.
+- `Given` has the places of all entries that were joined, and may stand in an `Each` and be flattened.
+  `Cx::places` finds a word below any place, and `Cx::in_context` reads an item in another context.
+- The kinds `Bounds`, `Attrs`, `Typed` and `WordsOf`, a list of the words that a group has.
+- A crate that depends on attrix builds without the feature `extra-traits` of `syn`.

@@ -164,6 +164,11 @@ pub trait Value: Sized + Clone {
   }
   #[doc(hidden)]
   fn value_state(draft: &Self::Draft) -> State;
+  /// The places of those that were read into it after the first.
+  #[doc(hidden)]
+  fn value_also(_: &Self::Draft) -> Vec<Place> {
+    Vec::new()
+  }
   /// `None` only if there is a fault that says why.
   #[doc(hidden)]
   fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self>;

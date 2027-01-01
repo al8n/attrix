@@ -4,7 +4,7 @@ use std::{rc::Rc, sync::Arc};
 
 use crate::{
   cx::Cx,
-  place::State,
+  place::{Place, State},
   read::{Value, Word, Words},
   table::{Forms, OtherTable, Table},
   write::{self, Writer},
@@ -32,6 +32,10 @@ impl<T: Value> Value for Option<T> {
 
   fn value_state(draft: &Self::Draft) -> State {
     T::value_state(draft)
+  }
+
+  fn value_also(draft: &Self::Draft) -> Vec<Place> {
+    T::value_also(draft)
   }
 
   fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
@@ -113,6 +117,12 @@ macro_rules! boxes {
         draft
           .as_ref()
           .map_or(State::No, |draft| T::value_state(draft))
+      }
+
+      fn value_also(draft: &Self::Draft) -> Vec<Place> {
+        draft
+          .as_ref()
+          .map_or_else(Vec::new, |draft| T::value_also(draft))
       }
 
       fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {

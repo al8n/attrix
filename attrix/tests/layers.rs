@@ -280,3 +280,51 @@ fn what_an_optional_group_requires_is_not_required() {
   }
   assert_eq!(faults::<One<PathMissing>>("v"), ["write `v(..)`"]);
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Leaf {
+  a: u32,
+  b: u32,
+  x: Flag,
+  y: Flag,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Mid {
+  #[attrix(flatten, fix(a = 1), rename(b = c))]
+  leaf: Leaf,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Top {
+  #[attrix(flatten, fix(c = 2), rename(x = z))]
+  mid: Mid,
+}
+
+#[test]
+fn words_that_two_layers_fix() {
+  for text in ["z", "z , y", ""] {
+    let top = read::<Top>(text).expect("right");
+    assert_eq!((top.mid.leaf.a, top.mid.leaf.b), (1, 2));
+    assert_eq!(write(&top).as_deref(), Ok(text));
+  }
+  let leaf = |a, b| Leaf {
+    a,
+    b,
+    x: Flag(true),
+    y: Flag(false),
+  };
+  for (leaf, fault) in [
+    (
+      leaf(3, 2),
+      "the value has another `a` than `1`, which this macro gives it",
+    ),
+    (
+      leaf(1, 3),
+      "the value has another `c` than `2`, which this macro gives it",
+    ),
+  ] {
+    let top = Top { mid: Mid { leaf } };
+    assert_eq!(write(&top), Err(vec![fault.to_owned()]));
+  }
+}

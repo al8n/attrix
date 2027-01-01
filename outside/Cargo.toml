@@ -1,0 +1,12 @@
+# A crate that depends on attrix, outside of the workspace, so that nothing of the tests is in its
+# build. `cargo check --manifest-path outside/Cargo.toml` has to go through.
+[package]
+name = "outside"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+attrix = { path = "../attrix" }
+
+[workspace]

@@ -34,10 +34,14 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `Arg`, `Func` | a value, or a function: a path in quotes, or an expression. Take these and not `syn::Expr`, for which a quoted path is a text |
 /// | a type of `syn` | `x = Vec<T>`, `x = "Vec<T>"`: types, paths, names, bounds, visibilities, `where` clauses, literals |
 /// | `Option<T>` | a `T` that may be left out |
-/// | `Given<T>` | a `T`, and where it was written |
+/// | `Given<T>` | a `T`, and where it was written. `Each<Given<T>>` says it of each |
 /// | `List<T>`, `BTreeSet<T>`, `HashSet<T>` | `x = a`, `x(a, b)` |
 /// | `Each<T>` | a group that stands there several times |
 /// | `Named<T>`, `BTreeMap<K, T>`, `HashMap<K, T>` | `x(a = .., b = ..)`, with names that the user chooses |
+/// | `Bounds` | `x = T: Copy`, `x = "T: Copy, U: Clone"`, `x(T: Copy, U: Clone)` |
+/// | `Attrs` | `x(serde(skip), doc = "..")`: attributes to hand on |
+/// | `Typed` | `x(id: u64, name: String)`: names with their types |
+/// | `WordsOf<T>` | `x(a, b(c))`: names of the words that the group `T` has |
 /// | `Any` | whatever follows the word |
 /// | another struct or enum that derives `Attrix` | `x(..)` with its words |
 /// | `Box<T>`, `Rc<T>`, `Arc<T>` | what `T` is |

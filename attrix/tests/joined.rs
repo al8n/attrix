@@ -4,7 +4,7 @@
 
 mod common;
 
-use attrix::{Attrix, Cx, Each, Flag, List, Switch};
+use attrix::{Attrix, Cx, Each, Flag, Given, List, Place, Switch};
 use common::*;
 use syn::Ident;
 
@@ -130,6 +130,38 @@ fn both_places_of_a_word_that_is_given_twice() {
 }
 
 #[derive(Attrix, Clone, Debug)]
+struct Placed {
+  #[attrix(join)]
+  get: Each<Given<Getter>>,
+  #[attrix(join)]
+  needed: Option<Given<Required>>,
+  ids: Given<List<u32>>,
+  #[attrix(flatten)]
+  flat: Given<Inside>,
+}
+
+#[test]
+fn the_places_of_entries_that_are_one() {
+  let source = "get(by = a), ids = 1, get(name = b), needed(ty = A), list, get(const), ids(2), needed(ids = 1)";
+  let mut cx = Cx::default();
+  let at = proc_macro2::Span::call_site();
+  let tokens = source.parse().expect("tokens");
+  let all = attrix::read_group::<Placed>("x", at, tokens, &mut cx).expect("right");
+  let text = |places: Vec<&Place>| -> Vec<_> { places.iter().map(ToString::to_string).collect() };
+  let [joined, named] = &all.get.0[..] else {
+    panic!("two entries");
+  };
+  assert_eq!(text(joined.places().collect()), ["0/0", "0/5"]);
+  assert_eq!(text(named.places().collect()), ["0/2"]);
+  let constant = joined.places().flat_map(|at| cx.places(at, &["const"]));
+  assert_eq!(text(constant.collect()), ["0/5.0"]);
+  let needed = all.needed.expect("written");
+  assert_eq!(text(needed.places().collect()), ["0/3", "0/7"]);
+  assert_eq!(text(all.ids.places().collect()), ["0/1", "0/6"]);
+  assert_eq!(text(all.flat.places().collect()), ["0/4"]);
+}
+
+#[derive(Attrix, Clone, Debug)]
 struct Entry {
   #[attrix(only(on_item))]
   named: Option<Ident>,
@@ -196,12 +228,12 @@ fn the_places_of_a_word() {
   let tokens = source.parse().expect("tokens");
   attrix::read_group::<Joined>("x", at, tokens, &mut cx).expect("right");
   let places = |words: &[&str]| {
-    let places = cx.places(0, words).into_iter();
+    let places = cx.places(&Place::new(0, vec![]), words).into_iter();
     places.map(ToString::to_string).collect::<Vec<_>>()
   };
   assert_eq!(places(&["get"]), ["0/0", "0/2"]);
   assert_eq!(places(&["get", "by"]), ["0/0.0", "0/2.1"]);
   assert_eq!(places(&["optional", "list", "loud"]), ["0/1.0.0"]);
   assert_eq!(places(&["optional", "loud"]), ["0/3.0"]);
-  assert!(places(&["by"]).is_empty() && cx.places(1, &["get"]).is_empty());
+  assert!(places(&["by"]).is_empty() && cx.places(&Place::new(1, vec![]), &["get"]).is_empty());
 }

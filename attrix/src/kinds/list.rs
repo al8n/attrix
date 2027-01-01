@@ -2,8 +2,9 @@
 
 use crate::{
   cx::Cx,
+  draft::Seen,
   fault::{Kind, Part},
-  place::State,
+  place::{Place, State},
   read::{Form, Value, Word},
   reader,
   table::Forms,
@@ -27,8 +28,7 @@ impl<T> Default for List<T> {
 #[derive(Clone)]
 pub struct Entries<T> {
   list: Vec<(T, Option<String>)>,
-  state: State,
-  reads: u16,
+  seen: Seen,
   same: bool,
 }
 
@@ -36,8 +36,7 @@ impl<T> Default for Entries<T> {
   fn default() -> Self {
     Self {
       list: Vec::new(),
-      state: State::No,
-      reads: 0,
+      seen: Seen::default(),
       same: false,
     }
   }
@@ -78,9 +77,8 @@ impl<T: Value> Value for List<T> {
   type Draft = Entries<T>;
 
   fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
-    draft.state = std::mem::take(&mut draft.state).first(word.state.clone());
+    draft.seen.add(&word.state);
     draft.same = word.same;
-    draft.reads = draft.reads.saturating_add(1);
     match word.form {
       Form::Paren(input) if input.is_empty() => {
         let kind = Kind::nothing_in(word.written);
@@ -94,11 +92,15 @@ impl<T: Value> Value for List<T> {
   }
 
   fn value_nth(draft: &Self::Draft) -> u16 {
-    draft.reads
+    draft.seen.nth()
   }
 
   fn value_state(draft: &Self::Draft) -> State {
-    draft.state.clone()
+    draft.seen.state()
+  }
+
+  fn value_also(draft: &Self::Draft) -> Vec<Place> {
+    draft.seen.also()
   }
 
   fn value_finish(draft: Self::Draft, _: &'static str, _: &mut Cx) -> Option<Self> {

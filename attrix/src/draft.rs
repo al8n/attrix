@@ -11,6 +11,40 @@ use crate::{
   reader,
 };
 
+/// Where a word was written that may stand several times.
+#[derive(Clone, Default)]
+pub struct Seen {
+  state: State,
+  also: Vec<Place>,
+  reads: u16,
+}
+
+impl Seen {
+  /// Once more.
+  pub fn add(&mut self, state: &State) {
+    self.reads = self.reads.saturating_add(1);
+    match (&self.state, state) {
+      (State::At(_), State::At(place)) => self.also.push(place.clone()),
+      _ => self.state = std::mem::take(&mut self.state).first(state.clone()),
+    }
+  }
+
+  /// The first.
+  pub fn state(&self) -> State {
+    self.state.clone()
+  }
+
+  /// The places of the others.
+  pub fn also(&self) -> Vec<Place> {
+    self.also.clone()
+  }
+
+  /// How many there are.
+  pub fn nth(&self) -> u16 {
+    self.reads
+  }
+}
+
 /// Of a word that stands once.
 #[derive(Clone)]
 pub struct Slot<T> {
@@ -74,9 +108,8 @@ pub(crate) fn twice(word: &Word<'_>, first: &State, cx: &mut Cx) {
 /// Of a word that holds a group. `D` is the group's own draft.
 #[derive(Clone, Default)]
 pub struct Nested<D> {
-  state: State,
-  /// The places of those that have joined the first.
-  joined: Vec<Place>,
+  /// The first, and those that have joined it.
+  seen: Seen,
   written: String,
   /// What follows the word is wrong as a whole, and there is a fault for it.
   is_wrong: bool,
@@ -91,15 +124,13 @@ impl<D: Default + Clone> Nested<D> {
     main: Option<&'static str>,
     cx: &mut Cx,
   ) {
-    if self.state == State::No {
-      self.state = word.state.clone();
+    if self.seen.state == State::No {
       self.written = word.written.to_owned();
-    } else if word.joins {
-      self.joined.push(word.place(cx));
-    } else {
-      twice(&word, &self.state, cx);
+    } else if !word.joins {
+      twice(&word, &self.seen.state, cx);
       return cx.unheard(|cx| Self::default().read::<G>(word, main, cx));
     }
+    self.seen.add(&word.state);
     cx.inside(&G::TABLE, |cx| self.read_form::<G>(word, main, cx));
   }
 
@@ -132,11 +163,15 @@ impl<D: Default + Clone> Nested<D> {
   }
 
   pub fn state(&self) -> State {
-    self.state.clone()
+    self.seen.state()
+  }
+
+  pub fn also(&self) -> Vec<Place> {
+    self.seen.also()
   }
 
   pub fn finish<G: Words<Draft = D>>(self, name: &'static str, cx: &mut Cx) -> Option<G> {
-    if self.state == State::No {
+    if self.seen.state == State::No {
       cx.missing(name);
       return None;
     }
@@ -145,11 +180,11 @@ impl<D: Default + Clone> Nested<D> {
     }
     let here = cx.here();
     // What is finished as soon as it is read still stands in its own parentheses.
-    let is_inside = self.state.at() == Some(&here);
+    let is_inside = self.seen.state.at() == Some(&here);
     if !is_inside {
-      let place = self.state.at().cloned().unwrap_or(here);
+      let place = self.seen.state.at().cloned().unwrap_or(here);
       cx.open(&self.written, place);
-      cx.also(self.joined);
+      cx.also(self.seen.also);
     }
     let value = cx.inside(&G::TABLE, |cx| G::words_finish(self.draft, cx));
     if !is_inside {

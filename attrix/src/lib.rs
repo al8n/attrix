@@ -37,7 +37,8 @@ pub use cx::Cx;
 pub use fault::{Fault, Kind, Part};
 pub use input::{check_fixes, read_attributes, read_group};
 pub use kinds::{
-  Any, Arg, Each, Flag, Func, Given, Key, List, Named, Switch, Text, bare_or_quoted,
+  Any, Arg, Attrs, Bounds, Each, Flag, Func, Given, Key, List, Named, Switch, Text, Typed, WordsOf,
+  bare_or_quoted,
 };
 pub use place::Place;
 pub use read::{Rest, Value, Words};
@@ -62,6 +63,7 @@ pub mod __private {
     },
   };
   pub use proc_macro2::{Span, TokenStream};
+  pub use std::vec::Vec;
 }
 
 /// Has the words of a group checked where it is written.

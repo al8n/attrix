@@ -4,8 +4,9 @@ use syn::{Ident, ext::IdentExt};
 
 use crate::{
   cx::Cx,
+  draft::Seen,
   fault::{Kind, Part},
-  place::State,
+  place::{Place, State},
   read::{Form, Rest, Value, Word},
   reader,
   table::{Entry, Forms, OtherTable, Table},
@@ -33,18 +34,16 @@ impl<V> Default for Named<V> {
 pub struct Names<V> {
   list: Vec<(Ident, V)>,
   /// All of them, also those without a value.
-  seen: Vec<String>,
-  state: State,
-  reads: u16,
+  names: Vec<String>,
+  seen: Seen,
 }
 
 impl<V> Default for Names<V> {
   fn default() -> Self {
     Self {
       list: Vec::new(),
-      seen: Vec::new(),
-      state: State::No,
-      reads: 0,
+      names: Vec::new(),
+      seen: Seen::default(),
     }
   }
 }
@@ -59,6 +58,31 @@ impl<V: Value> Named<V> {
   fn table() -> &'static Table {
     const { &Self::TABLE }
   }
+
+  fn add(draft: &mut Names<V>, word: Word<'_>, cx: &mut Cx) {
+    let Some(ident) = word.ident.cloned() else {
+      return;
+    };
+    let name = ident.unraw().to_string();
+    if !word.same && draft.names.contains(&name) {
+      cx.fault(&word.place(cx), Part::Word, Kind::Twice { word: name });
+      return;
+    }
+    draft.names.push(name);
+    let mut value = V::Draft::default();
+    V::value_read(
+      &mut value,
+      Word {
+        ident: None,
+        ..word
+      },
+      cx,
+    );
+    // It has been read, so the name is in no text.
+    if let Some(value) = V::value_finish(value, "", cx) {
+      draft.list.push((ident, value));
+    }
+  }
 }
 
 impl<V: Value> Value for Named<V> {
@@ -69,8 +93,7 @@ impl<V: Value> Value for Named<V> {
   type Draft = Names<V>;
 
   fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
-    draft.state = std::mem::take(&mut draft.state).first(word.state.clone());
-    draft.reads = draft.reads.saturating_add(1);
+    draft.seen.add(&word.state);
     let Form::Paren(input) = word.form else {
       return;
     };
@@ -80,16 +103,20 @@ impl<V: Value> Value for Named<V> {
     }
     reader::words(Self::table(), input, cx, &mut |mut name, cx| {
       name.same = word.same;
-      Self::rest_read(draft, name, cx);
+      Self::add(draft, name, cx);
     });
   }
 
   fn value_nth(draft: &Self::Draft) -> u16 {
-    draft.reads
+    draft.seen.nth()
   }
 
   fn value_state(draft: &Self::Draft) -> State {
-    draft.state.clone()
+    draft.seen.state()
+  }
+
+  fn value_also(draft: &Self::Draft) -> Vec<Place> {
+    draft.seen.also()
   }
 
   fn value_finish(draft: Self::Draft, _: &'static str, _: &mut Cx) -> Option<Self> {
@@ -108,30 +135,8 @@ impl<V: Value> Rest for Named<V> {
   const AROUND: Option<OtherTable> = V::INSIDE;
 
   fn rest_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
-    let Some(ident) = word.ident else {
-      return;
-    };
-    let ident = ident.clone();
-    draft.state = std::mem::take(&mut draft.state).first(word.state.clone());
-    let name = ident.unraw().to_string();
-    if !word.same && draft.seen.contains(&name) {
-      cx.fault(&word.place(cx), Part::Word, Kind::Twice { word: name });
-      return;
-    }
-    draft.seen.push(name);
-    let mut value = V::Draft::default();
-    V::value_read(
-      &mut value,
-      Word {
-        ident: None,
-        ..word
-      },
-      cx,
-    );
-    // It has been read, so the name is in no text.
-    if let Some(value) = V::value_finish(value, "", cx) {
-      draft.list.push((ident, value));
-    }
+    draft.seen.add(&word.state);
+    Self::add(draft, word, cx);
   }
 
   fn rest_write(&self, out: &mut Writer, cx: &mut Cx) {
