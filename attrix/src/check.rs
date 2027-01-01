@@ -84,6 +84,10 @@ struct Pair {
   only: &'static [&'static str],
   link: Link,
   other: Side,
+  /// The other word may not say `= false`.
+  on: bool,
+  /// The same for all pairs of one `NeedsOne`.
+  set: usize,
 }
 
 /// All that a table has with its groups.
@@ -92,6 +96,7 @@ struct All {
   len: usize,
   pairs: [Pair; MAX_PAIRS],
   pairs_len: usize,
+  sets: usize,
 }
 
 impl All {
@@ -112,12 +117,15 @@ impl All {
       only: &[],
       link: Link::Needs,
       other: SIDE,
+      on: false,
+      set: 0,
     };
     Self {
       names: [name; MAX_WORDS],
       len: 0,
       pairs: [pair; MAX_PAIRS],
       pairs_len: 0,
+      sets: 0,
     }
   }
 
@@ -464,16 +472,32 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
   }
   let mut i = 0;
   while i < inner.pairs_len {
-    if let Some(pair) = seen_from_above(table, group, inner.pairs[i]) {
+    if let Some(mut pair) = seen_from_above(table, group, &inner, inner.pairs[i]) {
+      pair.set += all.sets;
       all.pair(table, pair);
     }
     i += 1;
+  }
+  all.sets += inner.sets;
+}
+
+/// Whether the second word of a pair can still be there as the pair asks for it.
+const fn can_be_there(group: &Group, pair: &Pair) -> bool {
+  let other = side(group, pair.other);
+  match other.fixed {
+    Some(value) => !(pair.on && eq(value, "false")),
+    None => !is_in(pair.other.name, group.hide),
   }
 }
 
 /// A rule of a group as the layer above has it, if it can still be broken there.
 #[track_caller]
-const fn seen_from_above(table: &Table, group: &Group, mut pair: Pair) -> Option<Pair> {
+const fn seen_from_above(
+  table: &Table,
+  group: &Group,
+  inner: &All,
+  mut pair: Pair,
+) -> Option<Pair> {
   if let Some(context) = group.context {
     if !pair.only.is_empty() && !is_in(context, pair.only) {
       return None;
@@ -483,6 +507,26 @@ const fn seen_from_above(table: &Table, group: &Group, mut pair: Pair) -> Option
   let hidden = pair.other.fixed.is_none() && is_in(pair.other.name, group.hide);
   if pair.word.fixed.is_none() && is_in(pair.word.name, group.hide) {
     return None;
+  }
+  if matches!(pair.link, Link::NeedsOne) && !can_be_there(group, &pair) {
+    let mut i = 0;
+    while i < inner.pairs_len {
+      let other = &inner.pairs[i];
+      if matches!(other.link, Link::NeedsOne) && other.set == pair.set && can_be_there(group, other)
+      {
+        return None;
+      }
+      i += 1;
+    }
+    let text = Text::new()
+      .tick(table.of)
+      .push(" leaves no word of its group ")
+      .group(group)
+      .push(" that ");
+    text
+      .tick(pair.word.name)
+      .push(" needs one of; hide that too")
+      .panic();
   }
   if hidden {
     if matches!(pair.link, Link::NotWith) {
@@ -506,8 +550,8 @@ const fn seen_from_above(table: &Table, group: &Group, mut pair: Pair) -> Option
   };
   let broken = match pair.link {
     Link::NotWith => pair.word.fixed.is_some() && pair.other.fixed.is_some(),
-    Link::NeedsOn => off,
-    Link::Needs => false,
+    Link::Needs => pair.on && off,
+    Link::NeedsOne => false,
   };
   if broken {
     let text = Text::new()
@@ -580,9 +624,12 @@ const fn add_rules(all: &mut All, table: &Table) {
           only: rule.only,
           link: rule.link,
           other,
+          on: is_in(rule.others[j - 1], rule.on),
+          set: all.sets,
         },
       );
     }
+    all.sets += 1;
   }
 }
 

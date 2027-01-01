@@ -133,7 +133,7 @@ fn put_back(
   items: &mut [Item],
 ) -> bool {
   let mut found = false;
-  let needs = |link| matches!(link, Link::Needs | Link::NeedsOn);
+  let needs = |link| matches!(link, Link::Needs | Link::NeedsOne);
   let rules = table.rules.iter().filter(|rule| needs(rule.link));
   for rule in rules.filter(|rule| rule.is_in(Some(context))) {
     let there = match spelled(rule.word, views) {
@@ -149,10 +149,19 @@ fn put_back(
       .iter()
       .filter_map(|other| spelled(other, views))
       .collect();
+    let one = rule.link == Link::NeedsOne;
+    let is_there = |item: &Item| others.contains(&item.name) && !item.left_out;
+    // One that is missing here has its value from a layer.
+    if one && (others.len() < rule.others.len() || items.iter().any(is_there)) {
+      continue;
+    }
     for item in items.iter_mut() {
       if item.left_out && others.contains(&item.name) {
         item.left_out = false;
         found = true;
+        if one {
+          break;
+        }
       }
     }
   }

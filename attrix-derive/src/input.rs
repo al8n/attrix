@@ -147,6 +147,29 @@ pub fn renamed(input: ParseStream<'_>) -> syn::Result<(Name, Name)> {
   Ok((input.parse()?, value(input, Name::parse)?))
 }
 
+/// How a word stands to others: `needs(a, b = true)`, `needs_one_of(a, b)` or `not_with(a, b)`.
+pub struct Rule {
+  /// The name of the link in the table.
+  pub link: &'static str,
+  /// Each with whether it has to be on.
+  pub others: Vec<(Name, bool)>,
+}
+
+pub fn rule(word: &Name, input: ParseStream<'_>) -> syn::Result<Rule> {
+  let link = match word.text.as_str() {
+    "needs" => "Needs",
+    "needs_one_of" => "NeedsOne",
+    _ => "NotWith",
+  };
+  let mut others = Vec::new();
+  list(input, &mut others, needed)?;
+  if let ("NotWith", Some((name, _))) = (link, others.iter().find(|(_, on)| *on)) {
+    let text = "`not_with` takes names alone";
+    return Err(syn::Error::new(name.span, text));
+  }
+  Ok(Rule { link, others })
+}
+
 /// `word` or `word = true`, and whether it is the second
 pub fn needed(input: ParseStream<'_>) -> syn::Result<(Name, bool)> {
   let name = input.parse()?;

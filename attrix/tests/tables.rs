@@ -53,21 +53,22 @@ const CONV: Table = Table {
   rules: &[
     Rule {
       word: "into",
-      only: &[],
       link: Link::NotWith,
       others: &["fn"],
+      ..Rule::EMPTY
     },
     Rule {
       word: "try",
-      only: &[],
       link: Link::Needs,
       others: &["fn"],
+      ..Rule::EMPTY
     },
     Rule {
       word: "error",
-      only: &[],
-      link: Link::NeedsOn,
+      link: Link::Needs,
       others: &["try"],
+      on: &["try"],
+      ..Rule::EMPTY
     },
   ],
   ..Table::EMPTY
@@ -317,9 +318,9 @@ fn words_of_different_contexts_may_share_a_name() {
 fn a_rule_or_a_key_that_names_no_word() {
   const RULES: &[Rule] = &[Rule {
     word: "skip",
-    only: &[],
     link: Link::Needs,
     others: &["vs"],
+    ..Rule::EMPTY
   }];
   let rule = refused(Table {
     rules: RULES,
@@ -331,9 +332,9 @@ fn a_rule_or_a_key_that_names_no_word() {
   );
   const GHOST: &[Rule] = &[Rule {
     word: "ghost",
-    only: &[],
     link: Link::Needs,
     others: &["skip"],
+    ..Rule::EMPTY
   }];
   let ghost = refused(Table {
     rules: GHOST,

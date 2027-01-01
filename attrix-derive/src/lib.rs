@@ -39,6 +39,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `default`, `default = value`, `default = "path::to::f"` | the value if the word is not written |
 /// | `main` | `word = value` of the whole struct sets this field |
 /// | `needs(a, b = true)` | the word needs those, and `b` not as `b = false` |
+/// | `needs_one_of(a, b)` | the word needs at least one of those |
 /// | `not_with(a, b)` | the word stands beside none of those |
 /// | `only(on_field)` | the contexts that have the word |
 /// | `no_eq` | the word is not written as `word = ..`, and a list with one entry is `word(a)` |

@@ -1,6 +1,6 @@
 //! The table, and what of it is asked for by name.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Ident, Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::{Type, spanned::Spanned};
 
@@ -123,21 +123,22 @@ impl Container {
       .unwrap_or_else(|| self.ident.to_string());
     let p = self.hidden();
     let rules = own.clone().flat_map(|own| {
-      let (on, there): (Vec<_>, Vec<_>) = own.needs.iter().cloned().partition(|(_, on)| *on);
-      let names = |all: Vec<(Name, bool)>| all.into_iter().map(|(name, _)| name).collect();
-      let all: [(_, Vec<Name>); 3] = [
-        (quote!(Needs), names(there)),
-        (quote!(NeedsOn), names(on)),
-        (quote!(NotWith), own.not_with.clone()),
-      ];
-      let (p, word, only) = (self.hidden(), own.name.text.clone(), texts(&own.only));
-      all
-        .into_iter()
-        .filter(|(_, others)| !others.is_empty())
-        .map(move |(link, others)| {
-          let others = texts(&others);
-          quote!(#p::Rule { word: #word, only: #only, link: #p::Link::#link, others: #others })
-        })
+      let (p, word, only) = (self.hidden(), &own.name.text, texts(&own.only));
+      own.rules.iter().map(move |rule| {
+        let link = Ident::new(rule.link, Span::call_site());
+        let others = rule.others.iter().map(|(name, _)| &name.text);
+        let on = rule.others.iter().filter(|(_, on)| *on);
+        let on = on.map(|(name, _)| &name.text);
+        quote! {
+          #p::Rule {
+            word: #word,
+            only: #only,
+            link: #p::Link::#link,
+            others: &[#(#others),*],
+            on: &[#(#on),*],
+          }
+        }
+      })
     });
     let rules: Vec<_> = rules.collect();
     let entries = own.map(|own| self.entry(own, one_of));

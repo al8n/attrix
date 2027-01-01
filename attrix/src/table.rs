@@ -166,8 +166,8 @@ impl Group {
 pub enum Link {
   /// It needs each of them.
   Needs,
-  /// It needs each of them, and not as `word = false`.
-  NeedsOn,
+  /// It needs at least one of them.
+  NeedsOne,
   /// It stands beside none of them.
   NotWith,
 }
@@ -181,9 +181,20 @@ pub struct Rule {
   pub only: &'static [&'static str],
   pub link: Link,
   pub others: &'static [&'static str],
+  /// Those of the others that count only if they do not say `= false`.
+  pub on: &'static [&'static str],
 }
 
 impl Rule {
+  /// No rule: `Rule { word: "..", link, others: &[..], ..Rule::EMPTY }`.
+  pub const EMPTY: Self = Self {
+    word: "",
+    only: &[],
+    link: Link::Needs,
+    others: &[],
+    on: &[],
+  };
+
   /// Whether the rule holds in a context. `None` asks for any.
   pub(crate) fn is_in(&self, context: Option<&str>) -> bool {
     self.only.is_empty() || context.is_none_or(|context| self.only.contains(&context))

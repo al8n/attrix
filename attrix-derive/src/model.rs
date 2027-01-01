@@ -8,7 +8,7 @@ use syn::{
 };
 
 use crate::{
-  input::{self, Name, Without},
+  input::{self, Name, Rule, Without},
   own_self,
 };
 
@@ -91,8 +91,7 @@ pub struct Own {
   pub was: Vec<(Name, String)>,
   pub default: Option<Without>,
   pub main: bool,
-  pub needs: Vec<(Name, bool)>,
-  pub not_with: Vec<Name>,
+  pub rules: Vec<Rule>,
   pub only: Vec<Name>,
   pub feature: Option<String>,
   pub no_eq: bool,
@@ -123,8 +122,7 @@ pub struct Words {
   was: Vec<(Name, Option<LitStr>)>,
   default: Option<Without>,
   main: Option<()>,
-  needs: Vec<(Name, bool)>,
-  not_with: Vec<Name>,
+  rules: Vec<Rule>,
   only: Vec<Name>,
   feature: Option<String>,
   no_eq: Option<()>,
@@ -174,8 +172,10 @@ impl Words {
       "was" => input::list(input, &mut self.was, input::earlier),
       "default" => input::once(&mut self.default, word, input::default(input)?),
       "main" => input::once(&mut self.main, word, ()),
-      "needs" => input::list(input, &mut self.needs, input::needed),
-      "not_with" => input::list(input, &mut self.not_with, Name::parse),
+      "needs" | "needs_one_of" | "not_with" => {
+        self.rules.push(input::rule(word, input)?);
+        Ok(())
+      }
       "only" => input::list(input, &mut self.only, Name::parse),
       "feature" => input::once(&mut self.feature, word, input::value(input, input::text)?),
       "no_eq" => input::once(&mut self.no_eq, word, ()),
@@ -197,7 +197,7 @@ impl Words {
       "fix" => input::list(input, &mut self.fix, input::fixed),
       _ => Err(input::unknown(
         word,
-        "`name`, `was`, `default`, `main`, `needs`, `not_with`, `only`, `feature`, `no_eq`, \
+        "`name`, `was`, `default`, `main`, `needs`, `needs_one_of`, `not_with`, `only`, `feature`, `no_eq`, \
          `no_empty`, `flatten`, \
          `hide`, `rename`, `fix`",
       )),
@@ -223,8 +223,8 @@ impl Words {
       None => Ok(()),
     };
     refuse(
-      &["main", "needs", "not_with"],
-      "`main`, `needs` and `not_with` are for a field: one variant stands alone",
+      &["main", "needs", "needs_one_of", "not_with"],
+      "`main` and the rules are for a field: one variant stands alone",
     )?;
     if !matches!(fields, Fields::Unnamed(_)) {
       refuse(
@@ -277,8 +277,7 @@ impl Words {
       ty,
       default: self.default,
       main: self.main.is_some(),
-      needs: self.needs,
-      not_with: self.not_with,
+      rules: self.rules,
       only: self.only,
       feature: self.feature,
       no_eq: self.no_eq.is_some(),

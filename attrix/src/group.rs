@@ -8,7 +8,7 @@ use crate::{
   fault::{Kind, Part},
   place::State,
   read::{Form, Value, Word, Words},
-  table::{Forms, Group, Link, Step, Table},
+  table::{Forms, Group, Link, Rule, Step, Table},
   write::Writer,
 };
 
@@ -151,20 +151,44 @@ pub fn rules(table: &Table, state: impl Fn(&str) -> State, cx: &mut Cx) {
     if word == State::No {
       continue;
     }
-    for other in rule.others {
-      let there = state(other);
-      if there == State::No && cx.is_tried(&cx.spell(other)) {
-        continue;
-      }
-      match rule.link {
-        Link::NotWith => not_with(rule.word, &word, other, &there, cx),
-        Link::Needs if there == State::No => needs(rule.word, &word, other, "", cx),
-        Link::NeedsOn if there == State::No || cx.is_off(other, &there) => {
-          needs(rule.word, &word, other, " = true", cx);
+    // What was tried and refused has its own fault.
+    let is_there = |other: &'static str, cx: &Cx| match state(other) {
+      State::No => cx.is_tried(&cx.spell(other)),
+      there => !(rule.on.contains(&other) && cx.is_off(other, &there)),
+    };
+    match rule.link {
+      Link::NotWith => {
+        for other in rule.others {
+          not_with(rule.word, &word, other, &state(other), cx);
         }
-        Link::Needs | Link::NeedsOn => {}
+      }
+      Link::Needs => {
+        for other in rule.others {
+          if !is_there(other, cx) {
+            let other = needed(rule, other, cx.spell(other));
+            needs(rule.word, &word, vec![other], cx);
+          }
+        }
+      }
+      Link::NeedsOne => {
+        if !rule.others.iter().any(|other| is_there(other, cx)) {
+          let seen = rule.others.iter().filter_map(|other| {
+            let name = cx.seen(other)?;
+            Some(needed(rule, other, name))
+          });
+          let others = seen.collect();
+          needs(rule.word, &word, others, cx);
+        }
       }
     }
+  }
+}
+
+/// How a word is written that a rule asks for.
+fn needed(rule: &Rule, other: &str, name: String) -> String {
+  match rule.on.contains(&other) {
+    true => name + " = true",
+    false => name,
   }
 }
 
@@ -191,14 +215,13 @@ fn not_with(word: &'static str, at: &State, other: &'static str, there: &State, 
   }
 }
 
-fn needs(word: &'static str, at: &State, other: &'static str, value: &str, cx: &mut Cx) {
-  let other = cx.spell(other) + value;
+fn needs(word: &'static str, at: &State, others: Vec<String>, cx: &mut Cx) {
   match at {
     State::At(place) => {
       let word = cx.spell(word);
-      cx.fault(place, Part::Word, Kind::Needs { word, other });
+      cx.fault(place, Part::Word, Kind::Needs { word, others });
     }
-    _ => cx.missing_as(other),
+    _ => cx.missing_of(others),
   }
 }
 

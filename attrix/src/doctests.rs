@@ -149,3 +149,36 @@ struct InContext;
 /// }
 /// ```
 struct Forms;
+
+/// A layer leaves at least one of the words that another one needs:
+///
+/// ```
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   a: attrix::Flag,
+///   b: attrix::Flag,
+///   #[attrix(needs_one_of(a, b))]
+///   c: attrix::Flag,
+/// }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Above {
+///   #[attrix(flatten, hide(a))]
+///   words: Words,
+/// }
+/// ```
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   a: attrix::Flag,
+///   b: attrix::Flag,
+///   #[attrix(needs_one_of(a, b))]
+///   c: attrix::Flag,
+/// }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Above {
+///   #[attrix(flatten, hide(a, b))]
+///   words: Words,
+/// }
+/// ```
+struct NoneLeft;

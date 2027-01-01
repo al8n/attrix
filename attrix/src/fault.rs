@@ -67,8 +67,8 @@ pub enum Kind {
   Needs {
     /// The word that is written.
     word: String,
-    /// The word that it needs.
-    other: String,
+    /// What it needs: one of these.
+    others: Vec<String>,
   },
   /// A word is written beside another one that excludes it.
   NotWith {
@@ -251,7 +251,10 @@ impl Fault {
           None => text,
         }
       }
-      Kind::Needs { word, other } => format!("`{word}` needs `{other}`"),
+      Kind::Needs { word, others } => {
+        let one_of = if others.len() > 1 { "one of " } else { "" };
+        format!("`{word}` needs {one_of}{}", names(others, ", "))
+      }
       Kind::NotWith { word, other } => format!("`{word}` cannot stand beside `{other}`"),
       Kind::NotHere { word } => format!("`{word}` cannot be written here"),
       Kind::Form { takes, .. } => format!("write {}", names(takes, " or ")),
