@@ -1,6 +1,6 @@
 //! The table of a group of words, and the lookup of a word in it.
 
-use crate::read::{Value, Words};
+use crate::read::{Rest, Value, Words};
 
 /// The forms that a word may have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +91,16 @@ impl Entry {
       same: false,
       only: &[],
       doc: "",
+    }
+  }
+
+  /// What a field takes that holds the words which no table knows.
+  pub const fn rest<R: Rest>(name: &'static str) -> Self {
+    Self {
+      forms: R::ENTRY,
+      required: false,
+      inside: R::AROUND,
+      ..Self::of::<R>(name)
     }
   }
 
@@ -259,6 +269,8 @@ pub struct Table {
   /// The name of the type.
   pub of: &'static str,
   pub own: &'static [Entry],
+  /// What takes the words that no table knows, if there is one.
+  pub rest: &'static [Entry],
   pub groups: &'static [Group],
   pub rules: &'static [Rule],
   /// Of an enum: only one of its words and groups may be there.
@@ -274,6 +286,7 @@ pub struct Table {
 
 /// Where a word of a table belongs.
 pub enum Step<'a> {
+  /// The index. That of what takes the rest is the next one behind all words.
   Own(usize),
   /// The group, and its own name for the word.
   Group(usize, &'a str),
@@ -284,6 +297,7 @@ impl Table {
   pub const EMPTY: Self = Self {
     of: "()",
     own: &[],
+    rest: &[],
     groups: &[],
     rules: &[],
     choice: false,
@@ -307,6 +321,25 @@ impl Table {
       let name = group.inner(name)?;
       let (_, entry) = group.table.find(name, group.context_in(context))?;
       Some((Step::Group(i, name), entry))
+    })
+  }
+
+  /// Finds what takes the words that no table knows.
+  pub(crate) fn rest(&self) -> Option<(Step<'static>, &'static Entry)> {
+    if let Some(rest) = self.rest.first() {
+      return Some((Step::Own(self.own.len()), rest));
+    }
+    self.groups.iter().enumerate().find_map(|(i, group)| {
+      let (_, rest) = group.table.rest()?;
+      Some((Step::Group(i, ""), rest))
+    })
+  }
+
+  /// Whether a group has the word by its own name, and the user does not.
+  pub(crate) fn withholds(&self, own: &str) -> bool {
+    self.groups.iter().any(|group| match group.inner(own) {
+      Some(own) => group.table.withholds(own),
+      None => group.table.entry(own, None).is_some() || group.table.withholds(own),
     })
   }
 

@@ -36,9 +36,11 @@ pub use attrix_derive::Attrix;
 pub use cx::Cx;
 pub use fault::{Fault, Kind, Part};
 pub use input::{check_fixes, read_attributes, read_group};
-pub use kinds::{Arg, Each, Flag, Func, Given, List, Switch, Text, bare_or_quoted};
+pub use kinds::{
+  Any, Arg, Each, Flag, Func, Given, Key, List, Named, Switch, Text, bare_or_quoted,
+};
 pub use place::Place;
-pub use read::{Value, Words};
+pub use read::{Rest, Value, Words};
 pub use syn;
 pub use write::write_group;
 
@@ -55,7 +57,8 @@ pub mod __private {
     table::{Entry, Feature, Forms, Group, Link, OtherTable, Rule, Step, Table},
     through::{Raw, With, finish_map, write_no_word, write_none},
     write::{
-      Writer, group as write_flat, nested as write_nested, value as write_value, word as write_word,
+      Writer, group as write_flat, group_or as write_flat_or, nested as write_nested,
+      rest as write_rest, value as write_value, word as write_word,
     },
   };
   pub use proc_macro2::{Span, TokenStream};

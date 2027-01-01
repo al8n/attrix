@@ -161,6 +161,7 @@ pub struct Body {
   pub skipped: Vec<(Ident, Skipped)>,
   pub own: Vec<(Ident, Own)>,
   pub flat: Vec<(Ident, Flat)>,
+  pub rest: Option<Rest>,
 }
 
 /// The words of `#[attrix(..)]` on a field.
@@ -178,6 +179,9 @@ pub struct Words {
   no_empty: Option<()>,
   allow_same: Option<()>,
   join: Option<()>,
+  skip: Option<()>,
+  rest: Option<()>,
+  map: Option<Map>,
   flatten: Option<()>,
   context: Option<Name>,
   hide: Vec<Name>,
@@ -207,6 +211,20 @@ impl Words {
         word.span,
         format!("`{}` {text}", word.text),
       ));
+    }
+    if words.skip.is_some() {
+      let mut other = words.seen.iter();
+      if let Some(word) = other.find(|word| !matches!(&*word.text, "skip" | "default")) {
+        let text = format!("`{}` is for a word, and `skip` leaves none", word.text);
+        return Err(syn::Error::new(word.span, text));
+      }
+    }
+    if words.rest.is_some() {
+      let mut other = words.seen.iter();
+      if let Some(word) = other.find(|word| !matches!(&*word.text, "rest" | "allow_same")) {
+        let text = format!("`{}` is for a word, and `rest` takes many", word.text);
+        return Err(syn::Error::new(word.span, text));
+      }
     }
     Ok(words)
   }
@@ -290,6 +308,10 @@ impl Words {
     refuse(
       &["main", "join", "needs", "needs_one_of", "not_with"],
       "`main`, `join` and the rules are for a field: one variant stands alone",
+    )?;
+    refuse(
+      &["rest"],
+      "`rest` is for a field of a struct: a variant is known by its word",
     )?;
     if !matches!(fields, Fields::Unnamed(_)) {
       refuse(
@@ -391,6 +413,13 @@ fn behind(word: &str, form: &LitStr) -> syn::Result<String> {
   }
 }
 
+enum One {
+  Own(Box<Own>),
+  Flat(Flat),
+  Skipped(Skipped),
+  Rest(Rest),
+}
+
 impl Body {
   /// `ident` is the type that they belong to.
   pub fn read(of: &Container, ident: &Ident, fields: &Fields) -> syn::Result<Self> {
@@ -402,8 +431,14 @@ impl Body {
     }
     for (ident, field) in collect(fields.iter().map(|field| Self::field(of, ident, field)))? {
       match field {
-        Ok(word) => own.push((ident, word)),
-        Err(group) => flat.push((ident, group)),
+        One::Own(word) => own.push((ident, *word)),
+        One::Flat(group) => flat.push((ident, group)),
+        One::Skipped(field) => skipped.push((ident, field)),
+        One::Rest(second) if rest.is_some() => {
+          let text = "two fields are `rest`, and a word can only go to one";
+          return Err(syn::Error::new(second.name.span, text));
+        }
+        One::Rest(field) => rest = Some(field),
       }
     }
     let mut main = own.iter().filter(|(_, own): &&(_, Own)| own.main);
@@ -430,7 +465,23 @@ impl Body {
     if let Some(case) = of.rename_all {
       name.text = case.of_field(&name.text);
     }
-    Ok((ident, Err(words.flat(of, name, ty)?)))
+    let one = if words.is_skipped() {
+      let default = words.default;
+      One::Skipped(Skipped { ty, default })
+    } else if words.rest.is_some() {
+      let (ident, allow_same) = (ident.clone(), words.allow_same.is_some());
+      One::Rest(Rest {
+        ident,
+        name,
+        ty,
+        allow_same,
+      })
+    } else if words.is_flat() {
+      One::Flat(words.flat(itself, name, ty)?)
+    } else {
+      One::Own(Box::new(words.own(of, name, ty, doc(&field.attrs))?))
+    };
+    Ok((ident, one))
   }
 }
 

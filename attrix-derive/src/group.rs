@@ -6,8 +6,7 @@ use syn::{GenericParam, TypeParamBound};
 
 use crate::{
   input::Without,
-  model::{Body, Container, Own, mixed},
-  own_self,
+  model::{Body, Container, Rest, mixed},
 };
 
 pub fn expand(of: &Container, body: &Body) -> TokenStream {
@@ -19,6 +18,8 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
     .flat
     .iter()
     .map(|(ident, flat)| (ident.clone(), of.words(&flat.ty)));
+  let rest = body.rest.iter();
+  let rest = rest.map(|rest| (rest.ident.clone(), of.value(&rest.ty)));
   // Of a variant: its fields need not use each parameter of the enum.
   let of_variant = of.variant_of.as_ref().map(|_| {
     let (name, (_, args, _)) = (&of.ident, of.generics.split_for_impl());
@@ -27,6 +28,7 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
   });
   let fields = own
     .chain(flat)
+    .chain(rest)
     .map(|(ident, ty)| (ident, quote!(#ty::Draft)));
   let fields: Vec<_> = fields.chain(of_variant).collect();
   let fns: Vec<_> = body
@@ -114,6 +116,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let table = of.table(
     body.own.iter().map(|(_, own)| own),
     body.flat.iter().map(|(_, flat)| flat),
+    body.rest.as_ref(),
     false,
   );
   // At the type's name, where a text of the check then stands.
@@ -123,6 +126,9 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let required = required.chain(flat().map(|(_, flat, _)| of.requires(flat)));
   let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
   let inner = inner.chain(flat().map(|(_, _, ty)| quote!(#ty::INNER)));
+  // It has the index behind the last word.
+  let rest = || body.rest.iter().map(|rest| (rest, of.value(&rest.ty)));
+  let inner = inner.chain(rest().map(|(_, ty)| quote!(#ty::TABLES)));
 
   let more = of
     .variant_of
@@ -130,13 +136,18 @@ fn words(of: &Container, body: &Body) -> TokenStream {
     .map(|_| quote!(__attrix_of: ::core::marker::PhantomData,));
 
   let nothing = quote!({});
-  let read_own = own().map(|(ident, _, ty)| quote!(#ty::value_read(&mut draft.#ident, word, cx)));
-  let read_own = by_index(read_own, &nothing);
+  let read_own = own().map(|(ident, own, _)| of.read_word(ident, own));
+  let read_rest = body.rest.iter().map(|rest| {
+    let (ident, ty) = (&rest.ident, of.rest(&rest.ty));
+    quote!(#ty::rest_read(&mut draft.#ident, word, cx))
+  });
+  let read_own = by_index(read_own.chain(read_rest), &nothing);
   let read_flat = flat().map(|(ident, _, ty)| quote!(#ty::words_read(&mut draft.#ident, word, cx)));
   let read_flat = by_index(read_flat, &nothing);
   let no = quote!(#p::State::No);
   let state_own = own().map(|(ident, _, ty)| quote!(#ty::value_state(&draft.#ident)));
-  let state_own = by_index(state_own, &no);
+  let state_rest = rest().map(|(Rest { ident, .. }, ty)| quote!(#ty::value_state(&draft.#ident)));
+  let state_own = by_index(state_own.chain(state_rest), &no);
   let state_flat = flat().map(|(ident, _, ty)| quote!(#ty::words_state(&draft.#ident, name)));
   let state_flat = by_index(state_flat, &no);
   let finish_own = own().map(|(ident, own, _)| of.finish_word(ident, own));
@@ -150,11 +161,25 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let names: Vec<_> = own()
     .map(|(ident, ..)| ident)
     .chain(flat().map(|(ident, ..)| ident))
+    .chain(body.rest.iter().map(|rest| &rest.ident))
     .collect();
   let locals: Vec<_> = (0..names.len())
     .map(|i| format_ident!("field_{i}"))
     .collect();
-  let finished = finish_own.chain(finish_flat);
+  let finish_rest = rest().map(|(rest, value)| {
+    let (ident, ty, name) = (&rest.ident, &rest.ty, &rest.name.text);
+    match of.without(ident, ty, None) {
+      Some(default) => quote!(#p::finish_or::<#ty>(draft.#ident, #name, cx, || #default)),
+      None => quote!(#value::value_finish(draft.#ident, #name, cx)),
+    }
+  });
+  let finished = finish_own.chain(finish_flat).chain(finish_rest);
+  let skipped = body.skipped.iter().map(|(ident, field)| {
+    let value = of.without(ident, &field.ty, field.default.as_ref());
+    let value = value.or_else(|| of.without(ident, &field.ty, Some(&Without::Own)));
+    quote!(#ident: #value,)
+  });
+  let whole = of.whole();
   let write_own = own().enumerate().map(|(i, (ident, own, _))| {
     let entry = quote!(&<Self as #krate::Words>::TABLE.own[#i]);
     let Some(value) = of.to_write(ident, own, &quote!(&self.#ident)) else {
@@ -219,6 +244,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
         #whole
         #(#write_own)*
         #(#write_flat)*
+        #(#write_rest)*
       }
     }
   }

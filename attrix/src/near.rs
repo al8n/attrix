@@ -27,31 +27,68 @@ pub(crate) fn entry(table: &Table, word: &str, cx: &Cx) -> Result<&'static Entry
   }
 }
 
-/// Why a name is no word of a table in the context that is read.
-fn refusal(table: &Table, word: &str, cx: &Cx) -> Kind {
+/// The same where a table may take names of the user's. `true`: the word is one.
+pub(crate) fn entry_or_rest(
+  table: &Table,
+  word: &str,
+  cx: &Cx,
+) -> Result<(&'static Entry, bool), Kind> {
+  let here = Some(cx.context());
+  let rest = table.rest().filter(|_| table.entry(word, here).is_none());
+  let Some((_, rest)) = rest else {
+    return entry(table, word, cx).map(|entry| (entry, false));
+  };
+  if let Some(kind) = at_another_place(table, word, cx) {
+    return Err(kind);
+  }
+  let word = word.to_owned();
+  if table.withholds(&word) {
+    return Err(Kind::NotHere { word });
+  }
+  let words = table.words(here).into_iter().map(|(name, _)| name);
+  match nearest(&word, words) {
+    Some(near) => Err(Kind::Like {
+      word,
+      near: near.to_owned(),
+    }),
+    None => Ok((rest, true)),
+  }
+}
+
+/// Says where a word belongs that is not there in the context that is read, if a table says it.
+fn at_another_place(table: &Table, word: &str, cx: &Cx) -> Option<Kind> {
   let here = Some(cx.context());
   let owned = word.to_owned();
   if let Some((new, rest)) = table.now(word, here) {
-    return Kind::Renamed {
+    return Some(Kind::Renamed {
       old: owned,
       new: format!("{new}{rest}"),
-    };
+    });
   }
   let other = |(other, _): &&(crate::table::OtherTable, _)| other().entry(word, None).is_some();
   if let Some((_, at)) = table.elsewhere.iter().find(other) {
-    return Kind::Elsewhere {
+    return Some(Kind::Elsewhere {
       word: owned,
       at: (*at).to_owned(),
-    };
+    });
   }
-  if let Some(entry) = table.entry(word, None) {
-    return Kind::Elsewhere {
-      word: owned,
-      at: cx.contexts_at(table, word, entry),
-    };
+  let entry = table.entry(word, None)?;
+  Some(Kind::Elsewhere {
+    word: owned,
+    at: cx.contexts_at(table, word, entry),
+  })
+}
+
+/// Why a name is no word of a table in the context that is read.
+fn refusal(table: &Table, word: &str, cx: &Cx) -> Kind {
+  if let Some(kind) = at_another_place(table, word, cx) {
+    return kind;
+  }
+  if let Some(kind) = next_level(table, word, cx) {
+    return kind;
   }
   let words = table
-    .words(here)
+    .words(Some(cx.context()))
     .into_iter()
     .filter(|(_, entry)| entry.off().is_none());
   let mut list: Vec<String> = words.map(|(name, _)| name.to_owned()).collect();
@@ -60,7 +97,7 @@ fn refusal(table: &Table, word: &str, cx: &Cx) -> Kind {
     list.clear();
   }
   Kind::Unknown {
-    word: owned,
+    word: word.to_owned(),
     near,
     list,
   }

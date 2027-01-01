@@ -96,6 +96,7 @@ pub(crate) fn short<G: Words>(draft: &mut G::Draft, word: &Word<'_>, cx: &mut Cx
   } else {
     let alone = Word {
       name: &name,
+      ident: None,
       written: &name,
       state: word.state.clone(),
       form: Form::Alone,

@@ -205,6 +205,7 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
   let table = of.table(
     choice.own.iter().map(|(_, own, _)| own),
     choice.flat.iter().map(|(_, flat)| flat),
+    None,
     true,
   );
   let checked = quote_spanned!(mixed(ident.span())=> <Self as #krate::Words>::RAW.checked());

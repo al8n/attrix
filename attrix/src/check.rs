@@ -690,6 +690,19 @@ const fn collect(table: &Table) -> All {
     i += 1;
   }
   add_rules(&mut all, table);
+  let rests = rests(table);
+  if rests > 1 {
+    Text::new()
+      .tick(table.of)
+      .push(" has two fields with `rest`, its groups counted in")
+      .panic();
+  }
+  if rests > 0 && table.choice {
+    Text::new()
+      .tick(table.of)
+      .push(" is an enum, and none of its groups may have a field with `rest`")
+      .panic();
+  }
   if let Some(key) = table.key {
     if !all.word(key) {
       let text = Text::new().tick(table.of).push(": `key` names ").tick(key);
@@ -701,6 +714,15 @@ const fn collect(table: &Table) -> All {
   }
   if !table.contexts.is_empty() {
     check_contexts(table, &all);
+  }
+  all
+}
+
+const fn rests(table: &Table) -> usize {
+  let (mut all, mut i) = (table.rest.len(), 0);
+  while i < table.groups.len() {
+    all += rests(table.groups[i].table);
+    i += 1;
   }
   all
 }

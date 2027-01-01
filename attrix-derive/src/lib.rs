@@ -21,6 +21,25 @@ use syn::{DeriveInput, parse_macro_input};
 /// line in the table of words. All of a struct's words are checked where it stands: two of one name
 /// do not compile.
 ///
+/// # What a field holds
+///
+/// | | |
+/// |---|---|
+/// | `Flag`, `Switch`, `bool` | `x`; `x` and `x = false`; `x = true`, which has to be there. For a word that turns something on, take one of the first two |
+/// | integers, floats, `char`, `String`, `PathBuf` | `x = 1`, `x = "text"`. Take `Text` and not `String` where a fault of your own has to stand at the text |
+/// | `Arg`, `Func` | a value, or a function: a path in quotes, or an expression. Take these and not `syn::Expr`, for which a quoted path is a text |
+/// | a type of `syn` | `x = Vec<T>`, `x = "Vec<T>"`: types, paths, names, bounds, visibilities, `where` clauses, literals |
+/// | `Option<T>` | a `T` that may be left out |
+/// | `Given<T>` | a `T`, and where it was written |
+/// | `List<T>`, `BTreeSet<T>`, `HashSet<T>` | `x = a`, `x(a, b)` |
+/// | `Each<T>` | a group that stands there several times |
+/// | `Named<T>`, `BTreeMap<K, T>`, `HashMap<K, T>` | `x(a = .., b = ..)`, with names that the user chooses |
+/// | `Any` | whatever follows the word |
+/// | another struct or enum that derives `Attrix` | `x(..)` with its words |
+/// | `Box<T>`, `Rc<T>`, `Arc<T>` | what `T` is |
+///
+/// `attrix::kind!` makes any other type one of these.
+///
 /// # On the struct
 ///
 /// | | |
@@ -66,6 +85,13 @@ use syn::{DeriveInput, parse_macro_input};
 /// A rule takes `note = ".."` beside its words, `needs(type, note = "the type that it returns")`. It
 /// stands behind the text of the fault: "`fn` needs `type`: the type that it returns". More rules of
 /// one kind are written one after another, each with its note.
+///
+/// # On a field that is no word
+///
+/// | | |
+/// |---|---|
+/// | `skip` | no word fills the field, and no text names it. It holds its `default`, that of the struct, or `Default::default()`. What it holds is not looked at when the struct is written |
+/// | `rest` | the words that no table knows, neither this one's nor that of a group: a `Named<V>`, or a map. `Named<Any>` lets them all through. A word that is nearly one of the group's is refused, and is the user's own if it stands in quotes: `"rper" = 1`. `allow_same` lets a name stand there twice |
 ///
 /// # On a field that is a group
 ///

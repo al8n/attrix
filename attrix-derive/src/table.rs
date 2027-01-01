@@ -6,7 +6,7 @@ use syn::{Type, spanned::Spanned};
 
 use crate::{
   input::Name,
-  model::{Container, Flat, Own, mixed},
+  model::{Container, Flat, Own, Rest, mixed},
 };
 
 impl Container {
@@ -25,6 +25,11 @@ impl Container {
   pub fn words(&self, ty: &Type) -> TokenStream {
     let krate = &self.krate;
     quote_spanned!(mixed(ty.span())=> <#ty as #krate::Words>)
+  }
+
+  pub fn rest(&self, ty: &Type) -> TokenStream {
+    let krate = &self.krate;
+    quote_spanned!(mixed(ty.span())=> <#ty as #krate::Rest>)
   }
 
   fn entry(&self, own: &Own, one_of: bool) -> TokenStream {
@@ -127,6 +132,7 @@ impl Container {
     &self,
     own: impl Iterator<Item = &'a Own> + Clone,
     flat: impl Iterator<Item = &'a Flat>,
+    rest: Option<&Rest>,
     one_of: bool,
   ) -> TokenStream {
     let of = self
@@ -161,6 +167,14 @@ impl Container {
       let key = &key.text;
       quote!(key: ::core::option::Option::Some(#key),)
     });
+    let rest = rest.map(|rest| {
+      let (ty, name) = (&rest.ty, &rest.name.text);
+      let mut entry = quote_spanned!(mixed(ty.span())=> #p::Entry::rest::<#ty>(#name));
+      if rest.allow_same {
+        entry.extend(quote_spanned!(mixed(ty.span())=> .same::<#ty>()));
+      }
+      quote!(rest: &[#entry],)
+    });
     let contexts = self.contexts.iter().map(|(name, text)| {
       let name = &name.text;
       quote!((#name, #text))
@@ -179,6 +193,7 @@ impl Container {
         contexts: &[#(#contexts),*],
         elsewhere: &[#(#elsewhere),*],
         #key
+        #rest
         ..#p::Table::EMPTY
       }
     }

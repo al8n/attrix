@@ -1,8 +1,8 @@
 //! The loop over the entries of a level, and where it goes on after a fault.
 
-use proc_macro2::{Delimiter, Group, TokenTree};
+use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use syn::{
-  Ident, LitBool, Token,
+  Ident, LitBool, LitStr, Token,
   buffer::Cursor,
   ext::IdentExt,
   parse::{ParseBuffer, ParseStream, Parser, discouraged::Speculative},
@@ -37,6 +37,7 @@ pub(crate) fn values(word: &str, input: ParseStream<'_>, cx: &mut Cx, take: Take
     take(
       Word {
         name: "",
+        ident: None,
         written: word,
         state,
         form: Form::Eq(input),
@@ -83,14 +84,26 @@ fn ends(at: Cursor<'_>) -> bool {
 
 fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take: Take<'_>) {
   let at = input.span();
-  let Ok(ident) = input.call(Ident::parse_any) else {
+  // A name of the user's that is a word of the macro, or nearly one, stands in quotes.
+  let quoted = table.rest().filter(|_| input.peek(LitStr));
+  let ident = match quoted {
+    Some(_) => input
+      .parse()
+      .and_then(|lit: LitStr| lit.parse_with(Ident::parse_any)),
+    None => input.call(Ident::parse_any),
+  };
+  let Ok(ident) = ident else {
     cx.enter(place, "", at, at);
     return cx.fault(place, Part::Word, Kind::NotAWord);
   };
   let written = ident.unraw().to_string();
   cx.enter(place, &written, ident.span(), ident.span());
-  let entry = match near::entry(table, &written, cx) {
-    Ok(entry) => entry,
+  let found = match quoted {
+    Some((_, rest)) => Ok((rest, true)),
+    None => near::entry_or_rest(table, &written, cx),
+  };
+  let (entry, is_own) = match found {
+    Ok(found) => found,
     Err(kind) => return cx.fault(place, Part::Word, kind),
   };
   let (is_eq, is_paren) = (input.peek(Token![=]), input.peek(token::Paren));
@@ -106,6 +119,7 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
     let state = State::At(place.clone());
     Word {
       name: &written,
+      ident: is_own.then_some(&ident),
       written: &written,
       state,
       form,
@@ -152,6 +166,19 @@ fn parenthesized<'a>(input: ParseStream<'a>) -> syn::Result<(proc_macro2::Span, 
   Ok((paren.span.join(), content))
 }
 
+/// A value: everything up to the next comma.
+pub(crate) fn to_comma(input: ParseStream<'_>) -> TokenStream {
+  let end = value_end(input.cursor());
+  let mut all = TokenStream::new();
+  while input.cursor() != end {
+    let Ok(token) = input.parse::<TokenTree>() else {
+      break;
+    };
+    all.extend([token]);
+  }
+  all
+}
+
 /// Goes to the comma behind an entry that has a fault.
 fn go_on(input: ParseStream<'_>, start: ParseStream<'_>) {
   // A value that was read, and then refused, has found its comma. One that stopped on its way may
@@ -178,8 +205,17 @@ pub(crate) fn has_word(input: ParseStream<'_>, word: &str) -> bool {
 }
 
 /// The next comma that is neither between `<` and `>` nor among the arguments of a closure.
-fn behind(mut at: Cursor<'_>) -> Cursor<'_> {
-  let mut last = ' ';
+fn behind(at: Cursor<'_>) -> Cursor<'_> {
+  comma(at, ' ')
+}
+
+/// The same from behind a `=`.
+fn value_end(at: Cursor<'_>) -> Cursor<'_> {
+  comma(at, '=')
+}
+
+/// `last`: what stands before `at`.
+fn comma(mut at: Cursor<'_>, mut last: char) -> Cursor<'_> {
   while !ends(at) {
     let Some((token, next)) = at.token_tree() else {
       break;
