@@ -65,18 +65,12 @@ fn at_another_place(table: &Table, word: &str, cx: &Cx) -> Option<Kind> {
       new: format!("{new}{rest}"),
     });
   }
-  let other = |(other, _): &&(crate::table::OtherTable, _)| other().entry(word, None).is_some();
-  if let Some((_, at)) = table.elsewhere.iter().find(other) {
-    return Some(Kind::Elsewhere {
-      word: owned,
-      at: (*at).to_owned(),
-    });
-  }
-  let entry = table.entry(word, None)?;
-  Some(Kind::Elsewhere {
-    word: owned,
-    at: cx.contexts_at(table, word, entry),
-  })
+  let at = match (table.elsewhere(word), table.entry(word, None)) {
+    (Some(at), _) => at.to_owned(),
+    (None, Some(entry)) => cx.contexts_at(table, word, entry),
+    (None, None) => cx.at_another_item(word)?.to_owned(),
+  };
+  Some(Kind::Elsewhere { word: owned, at })
 }
 
 /// Why a name is no word of a table in the context that is read.

@@ -362,6 +362,14 @@ impl Table {
     })
   }
 
+  /// What this table, or one of its groups, says of a word that another group has.
+  pub(crate) fn elsewhere(&self, word: &str) -> Option<&'static str> {
+    let has = |(other, _): &&(OtherTable, _)| other().entry(word, None).is_some();
+    let own = self.elsewhere.iter().find(has).map(|(_, at)| *at);
+    let mut groups = self.groups.iter();
+    own.or_else(|| groups.find_map(|group| group.table.elsewhere(word)))
+  }
+
   /// Every word that a user may write, in order.
   pub(crate) fn words(&self, context: Option<&str>) -> Vec<(&'static str, &'static Entry)> {
     let own = self.own.iter().filter(|own| own.is_in(context));

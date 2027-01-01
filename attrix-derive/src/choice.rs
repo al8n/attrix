@@ -179,24 +179,9 @@ fn field(index: usize) -> Ident {
 
 /// The struct of a variant's fields.
 fn inner(of: &Container, inner: &Container, body: &Body, fields: &Fields) -> TokenStream {
-  let (ident, name) = (&inner.ident, &of.ident);
-  let (_, _, bounds) = inner.generics.split_for_impl();
-  let (_, args, _) = of.generics.split_for_impl();
-  let fields = fields.iter().map(|field| {
-    let (ident, ty) = (&field.ident, &field.ty);
-    quote!(#ident: #ty)
-  });
-  let with_defaults = &inner.generics;
+  let (name, (_, args, _)) = (&of.ident, of.generics.split_for_impl());
   let code = group::expand(inner, body);
-  quote! {
-    #[derive(::core::clone::Clone)]
-    pub struct #ident #with_defaults #bounds {
-      #(#fields,)*
-      // Each parameter has to be used, and this variant may not use all.
-      __attrix_of: ::core::marker::PhantomData<fn() -> #name #args>,
-    }
-    #code
-  }
+  group::hidden_struct(inner, fields, &quote!(fn() -> #name #args), &code)
 }
 
 fn words(of: &Container, choice: &Choice) -> TokenStream {

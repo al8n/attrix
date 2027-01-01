@@ -124,6 +124,19 @@ pub fn path(input: ParseStream<'_>) -> syn::Result<syn::Path> {
   bare_or_quoted(input, syn::Path::parse_mod_style)
 }
 
+/// The path of an attribute: `doc`, `rustfmt::skip`.
+pub fn attribute(input: ParseStream<'_>) -> syn::Result<Name> {
+  let path = path(input)?;
+  let names = path
+    .segments
+    .iter()
+    .map(|one| one.ident.unraw().to_string());
+  Ok(Name {
+    text: names.collect::<Vec<_>>().join("::"),
+    span: syn::spanned::Spanned::span(&path),
+  })
+}
+
 /// `context` or `context = "text"`
 pub fn context(input: ParseStream<'_>) -> syn::Result<(Name, String)> {
   let name: Name = input.parse()?;
@@ -347,7 +360,7 @@ pub fn map(word: &Name, input: ParseStream<'_>) -> syn::Result<Map> {
   })
 }
 
-fn ty(input: ParseStream<'_>) -> syn::Result<Type> {
+pub fn ty(input: ParseStream<'_>) -> syn::Result<Type> {
   bare_or_quoted(input, Type::parse)
 }
 

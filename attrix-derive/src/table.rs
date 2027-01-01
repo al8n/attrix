@@ -136,7 +136,7 @@ impl Container {
     one_of: bool,
   ) -> TokenStream {
     let of = self
-      .variant_of
+      .written_as
       .clone()
       .unwrap_or_else(|| self.ident.to_string());
     let p = self.hidden();
@@ -182,7 +182,7 @@ impl Container {
     let elsewhere = self
       .elsewhere
       .iter()
-      .map(|(ty, text)| quote!((#p::table_of::<#ty>, #text)));
+      .map(|(ty, text)| quote!((#p::table_at::<#ty>, #text)));
     quote! {
       #p::Table {
         of: #of,

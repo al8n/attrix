@@ -88,7 +88,8 @@ impl<'a> Word<'a> {
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is no group of words",
   label = "this type has no words",
-  note = "a struct that derives `Attrix` is one, and so are an `Option` and a `Box` of it"
+  note = "a struct that derives `Attrix` is one if it has no `on = ..`, and so are an `Option` and a \
+          `Box` of it"
 )]
 pub trait Words: Sized + Clone {
   /// The table as it is written: a literal alone, since what it borrows has to live for ever.
@@ -119,6 +120,22 @@ pub trait Words: Sized + Clone {
   fn words_write(&self, out: &mut Writer, cx: &mut Cx);
 }
 
+/// What has a group of words: the group itself, and a struct with `#[attrix(on = ..)]`, whose words
+/// are in a group beside it.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` has no words",
+  label = "this type has no words",
+  note = "a struct that derives `Attrix` has"
+)]
+pub trait Grouped {
+  type Group: Words;
+}
+
+impl<G: Words> Grouped for G {
+  type Group = G;
+}
+
 /// What a word may hold.
 ///
 /// A new one is made with `attrix::kind!`. The items of the trait are for that macro and for
@@ -126,7 +143,7 @@ pub trait Words: Sized + Clone {
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is no value of a word",
   label = "attrix cannot read this type",
-  note = "a struct that derives `Attrix` is one; for any other type, write one with `attrix::kind!`"
+  note = "a struct that derives `Attrix` is one if it has no `on = ..`; for any other type, write one with `attrix::kind!`"
 )]
 pub trait Value: Sized + Clone {
   #[doc(hidden)]

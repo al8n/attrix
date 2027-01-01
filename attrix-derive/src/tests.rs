@@ -80,6 +80,118 @@ fn words_that_it_does_not_take() {
 }
 
 #[test]
+fn what_a_struct_of_an_item_does_not_take() {
+  let errors = wrong(parse_quote! {
+    #[attrix(name = view, on = DeriveInput)]
+    struct A {
+      #[attrix(item, needs(a))]
+      a: Ident,
+      #[attrix(item, carry)]
+      b: Vec<Attribute>,
+      #[attrix(carry(doc, view))]
+      c: Vec<Attribute>,
+      #[attrix(item, with(fn = f, write = g))]
+      d: u8,
+      #[attrix(main)]
+      e: u8,
+    }
+  });
+  let starts = [
+    "`needs` is for a word, and no word fills this field",
+    "a field holds a part of the item or attributes of it",
+    "`view` is read into words",
+    "`write` is for a word",
+    "`main` is for a group of words",
+  ];
+  assert_eq!(errors.len(), starts.len());
+  for (error, start) in errors.iter().zip(starts) {
+    assert!(error.starts_with(start), "{error}");
+  }
+
+  for (input, start) in [
+    (
+      parse_quote!(
+        #[attrix(on = Field, key = a)]
+        struct A {}
+      ),
+      "`key` is for a group of words, and not for",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field, default)]
+        struct A {}
+      ),
+      "`default` is for a group of words, and not for",
+    ),
+    (
+      parse_quote!(
+        #[attrix(shapes(struct))]
+        struct A {}
+      ),
+      "`shapes` needs `on = ..`",
+    ),
+    (
+      parse_quote!(
+        struct A {
+          #[attrix(item)]
+          a: Ident,
+        }
+      ),
+      "`item` needs `#[attrix(on = ..)]` on the struct",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field)]
+        struct A {
+          a: Ident,
+        }
+      ),
+      "`a` is a word, and no attribute has it",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field)]
+        enum A {
+          B,
+        }
+      ),
+      "an item is read into a struct.",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field, shapes(struct(not_empty)))]
+        struct A {}
+      ),
+      "unknown word `not_empty`",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field, shapes(struct, named))]
+        struct A {}
+      ),
+      "`shapes` takes `struct` and `enum` for a type",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field, shapes(struct(named), struct(unit)))]
+        struct A {}
+      ),
+      "`struct` is given twice",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = Field, shapes(enum(not_empty), enum(unit)))]
+        struct A {}
+      ),
+      "`enum` is given twice",
+    ),
+  ] {
+    let errors = wrong(input);
+    assert!(errors.len() == 1 && errors[0].contains(start), "{errors:?}");
+  }
+}
+
+#[test]
 fn what_an_enum_does_not_take() {
   assert_eq!(
     wrong(parse_quote! {

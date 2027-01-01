@@ -12,13 +12,14 @@ use crate::{
   case::Case,
   input::{self, Map, Name, Rule, Without},
   own_self,
+  shapes::{self, Shapes},
 };
 
 /// What stands on the type itself.
 pub struct Container {
   pub ident: Ident,
-  /// Of a struct that is written for the fields of a variant: the enum and the variant.
-  pub variant_of: Option<String>,
+  /// Of a struct that is written beside the author's: what a text calls it.
+  pub written_as: Option<String>,
   pub vis: Visibility,
   pub generics: Generics,
   /// What `Self` is for the author.
@@ -36,6 +37,11 @@ pub struct Container {
   pub eq: Option<TokenStream>,
   pub library: Option<String>,
   pub krate: TokenStream,
+  /// The item that is read into the struct.
+  pub on: Option<Type>,
+  /// The context that its words are read in.
+  pub context: Option<Name>,
+  pub shapes: Option<Shapes>,
 }
 
 impl Container {
@@ -43,30 +49,55 @@ impl Container {
     let (mut names, mut contexts, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
     let (mut key, mut library, mut krate) = (None, None, None);
     let (mut rename_all, mut default, mut alone, mut eq) = (None, None, None, None);
+    let (mut on, mut context, mut shapes) = (None, None, None);
+    let mut seen = Vec::new();
     let data = &input.data;
-    each(&input.attrs, |word, input| match word.text.as_str() {
-      "name" => input::list(input, &mut names, Name::parse),
-      "contexts" => input::list(input, &mut contexts, input::context),
-      "elsewhere" => input::list(input, &mut elsewhere, input::other),
-      "key" => input::once(&mut key, word, input::value(input, Name::parse)?),
-      "rename_all" => input::once(&mut rename_all, word, input::value(input, Case::parse)?),
-      "default" if matches!(data, Data::Enum(_)) => {
-        let text = "`default` of an enum stands on one of its variants";
-        Err(syn::Error::new(word.span, text))
+    each(&input.attrs, |word, input| {
+      seen.push(word.clone());
+      match word.text.as_str() {
+        "name" => input::list(input, &mut names, Name::parse),
+        "contexts" => input::list(input, &mut contexts, input::context),
+        "elsewhere" => input::list(input, &mut elsewhere, input::other),
+        "key" => input::once(&mut key, word, input::value(input, Name::parse)?),
+        "rename_all" => input::once(&mut rename_all, word, input::value(input, Case::parse)?),
+        "default" if matches!(data, Data::Enum(_)) => {
+          let text = "`default` of an enum stands on one of its variants";
+          Err(syn::Error::new(word.span, text))
+        }
+        "default" => input::once(&mut default, word, input::default(input)?),
+        "alone" => input::once(&mut alone, word, input::given(input)?),
+        "eq" => input::once(&mut eq, word, input::value(input, input::function)?),
+        "of" => input::once(&mut library, word, input::value(input, input::text)?),
+        "crate" => input::once(&mut krate, word, input::value(input, input::path)?),
+        "on" => input::once(&mut on, word, input::value(input, input::ty)?),
+        "context" => input::once(&mut context, word, input::value(input, Name::parse)?),
+        "shapes" => input::once(&mut shapes, word, shapes::read(input)?),
+        _ => Err(input::unknown(
+          word,
+          "`name`, `contexts`, `elsewhere`, `key`, `rename_all`, `default`, `alone`, `eq`, `of`, `crate`, \
+         `on`, `context`, `shapes`",
+        )),
       }
-      "default" => input::once(&mut default, word, input::default(input)?),
-      "alone" => input::once(&mut alone, word, input::given(input)?),
-      "eq" => input::once(&mut eq, word, input::value(input, input::function)?),
-      "of" => input::once(&mut library, word, input::value(input, input::text)?),
-      "crate" => input::once(&mut krate, word, input::value(input, input::path)?),
-      _ => Err(input::unknown(
-        word,
-        "`name`, `contexts`, `elsewhere`, `key`, `rename_all`, `default`, `alone`, `eq`, `of`, `crate`",
-      )),
     })?;
+    let (others, text): (&[&str], _) = match on {
+      Some(_) => (
+        &["key", "default", "alone", "eq"],
+        "is for a group of words, and not for a struct that an item is read into",
+      ),
+      None => (
+        &["context", "shapes"],
+        "needs `on = ..`, the item that is read",
+      ),
+    };
+    if let Some(word) = seen.iter().find(|word| others.contains(&&*word.text)) {
+      return Err(syn::Error::new(
+        word.span,
+        format!("`{}` {text}", word.text),
+      ));
+    }
     Ok(Self {
       ident: input.ident.clone(),
-      variant_of: None,
+      written_as: None,
       vis: input.vis.clone(),
       generics: input.generics.clone(),
       own_self: own_self::name(&input.ident, &input.generics),
@@ -80,6 +111,9 @@ impl Container {
       eq,
       library,
       krate: krate.map_or_else(|| quote!(::attrix), ToTokens::into_token_stream),
+      on,
+      context,
+      shapes,
     })
   }
 }
@@ -89,7 +123,7 @@ impl Container {
   pub fn variant(&self, ident: &Ident) -> Self {
     Self {
       ident: Ident::new(&format!("__AttrixVariant{ident}"), mixed(ident.span())),
-      variant_of: Some(format!("{}::{ident}", self.ident)),
+      written_as: Some(format!("{}::{ident}", self.ident)),
       vis: Visibility::Inherited,
       generics: self.generics.clone(),
       own_self: self.own_self.clone(),
@@ -106,6 +140,9 @@ impl Container {
         .clone()
         .or(self.names.first().map(|name| name.text.clone())),
       krate: self.krate.clone(),
+      on: None,
+      context: None,
+      shapes: None,
     }
   }
 }
@@ -183,6 +220,9 @@ pub struct Words {
   rest: Option<()>,
   map: Option<Map>,
   flatten: Option<()>,
+  item: Option<()>,
+  /// The names of the attributes. Without any, the rest.
+  carry: Option<Vec<Name>>,
   context: Option<Name>,
   hide: Vec<Name>,
   rename: Vec<(Name, Name)>,
@@ -192,9 +232,13 @@ pub struct Words {
 }
 
 impl Words {
-  fn read(attrs: &[Attribute]) -> syn::Result<Self> {
+  pub fn read(attrs: &[Attribute]) -> syn::Result<Self> {
     let mut words = Self::default();
     each(attrs, |word, input| words.one(word, input))?;
+    if words.item.is_some() || words.carry.is_some() {
+      words.only_part()?;
+      return Ok(words);
+    }
     let of_group = ["flatten", "hide", "rename", "fix"];
     let (word, text) = match words.flatten {
       Some(()) => (
@@ -229,8 +273,36 @@ impl Words {
     Ok(words)
   }
 
+  /// Refuses what a part of an item does not take.
+  fn only_part(&self) -> syn::Result<()> {
+    if let (Some(()), Some(_)) = (self.item, &self.carry) {
+      let word = self.seen(&["carry"]).expect("it is written");
+      let text = "a field holds a part of the item or attributes of it, and not both";
+      return Err(syn::Error::new(word.span, text));
+    }
+    let mut seen = self.seen.iter();
+    if let Some(word) = seen.find(|word| !matches!(&*word.text, "item" | "carry" | "with")) {
+      let text = format!(
+        "`{}` is for a word, and no word fills this field",
+        word.text
+      );
+      return Err(syn::Error::new(word.span, text));
+    }
+    if self.map.as_ref().is_some_and(|map| map.write.is_some()) {
+      let word = self.seen(&["with"]).expect("it is written");
+      let text = "`write` is for a word: an item is not written back";
+      return Err(syn::Error::new(word.span, text));
+    }
+    Ok(())
+  }
+
+  /// Of a field that the item fills: the attributes that it takes, and the function that makes it.
+  pub fn part(self) -> Option<(Option<Vec<Name>>, Option<Map>)> {
+    (self.item.is_some() || self.carry.is_some()).then_some((self.carry, self.map))
+  }
+
   /// The first of these that is written.
-  fn seen(&self, names: &[&str]) -> Option<&Name> {
+  pub fn seen(&self, names: &[&str]) -> Option<&Name> {
     self.seen.iter().find(|word| names.contains(&&*word.text))
   }
 
@@ -254,6 +326,14 @@ impl Words {
       "join" => input::once(&mut self.join, word, ()),
       "skip" => input::once(&mut self.skip, word, ()),
       "rest" => input::once(&mut self.rest, word, ()),
+      "item" => input::once(&mut self.item, word, ()),
+      "carry" => {
+        let mut names = Vec::new();
+        if input::is_open(input) || input.peek(syn::Token![=]) {
+          input::list(input, &mut names, input::attribute)?;
+        }
+        input::once(&mut self.carry, word, names)
+      }
       "map" | "try_map" | "with" => {
         let map = input::map(word, input)?;
         if self.map.is_some() {
@@ -282,7 +362,7 @@ impl Words {
         word,
         "`name`, `was`, `default`, `main`, `needs`, `needs_one_of`, `not_with`, `only`, `feature`, `no_eq`, \
          `no_alone`, `no_empty`, `join`, `allow_same`, `skip`, `rest`, `map`, `try_map`, `with`, \
-         `flatten`, `hide`, `rename`, `fix`",
+         `flatten`, `hide`, `rename`, `fix`, `item`, `carry`",
       )),
     }
   }
@@ -300,7 +380,7 @@ impl Words {
 
   /// Of a variant, which takes fewer words.
   pub fn of_variant(attrs: &[Attribute], fields: &Fields) -> syn::Result<Self> {
-    let words = Self::read(attrs)?;
+    let words = Self::read(attrs)?.of_group()?;
     let refuse = |names: &[&str], text: &str| match words.seen(names) {
       Some(word) => Err(syn::Error::new(word.span, text)),
       None => Ok(()),
@@ -332,6 +412,17 @@ impl Words {
       )?;
     }
     Ok(words)
+  }
+
+  /// The same in a struct that no item is read into.
+  fn of_group(self) -> syn::Result<Self> {
+    match self.seen(&["item", "carry"]) {
+      Some(word) => {
+        let text = format!("`{}` needs `#[attrix(on = ..)]` on the struct", word.text);
+        Err(syn::Error::new(word.span, text))
+      }
+      None => Ok(self),
+    }
   }
 
   pub fn is_flat(&self) -> bool {
@@ -459,7 +550,7 @@ impl Body {
   }
 
   fn field(of: &Container, itself: &Ident, field: &Field) -> syn::Result<(Ident, One)> {
-    let words = Words::read(&field.attrs)?;
+    let words = Words::read(&field.attrs)?.of_group()?;
     let ident = field.ident.clone().expect("the fields have names");
     let (mut name, ty) = (Name::of(&ident), field.ty.clone());
     if let Some(case) = of.rename_all {

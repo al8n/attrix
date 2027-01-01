@@ -2,7 +2,7 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
-use syn::{GenericParam, TypeParamBound};
+use syn::{Fields, GenericParam, TypeParamBound};
 
 use crate::{
   input::Without,
@@ -49,6 +49,38 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
       #ways_in
       #check
     };
+  }
+}
+
+/// The struct that is written beside the author's, with `code` for it. Each parameter has to be used,
+/// and its fields may not use all, so that it has one more of the type `marker`. Its `Clone` is written
+/// out, since a derive asks for it of each parameter, also of one that no field holds.
+pub fn hidden_struct(
+  of: &Container,
+  fields: &Fields,
+  marker: &TokenStream,
+  code: &TokenStream,
+) -> TokenStream {
+  // With the defaults, which the check of the table leaves to the compiler.
+  let (ident, generics) = (&of.ident, &of.generics);
+  let (impl_generics, args, bounds) = generics.split_for_impl();
+  let (names, types): (Vec<_>, Vec<_>) = fields.iter().map(|one| (&one.ident, &one.ty)).unzip();
+  quote! {
+    pub struct #ident #generics #bounds {
+      #(#names: #types,)*
+      __attrix_of: ::core::marker::PhantomData<#marker>,
+    }
+
+    #[automatically_derived]
+    impl #impl_generics ::core::clone::Clone for #ident #args #bounds {
+      fn clone(&self) -> Self {
+        Self {
+          #(#names: ::core::clone::Clone::clone(&self.#names),)*
+          __attrix_of: ::core::marker::PhantomData,
+        }
+      }
+    }
+    #code
   }
 }
 
@@ -134,7 +166,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let inner = inner.chain(rest().map(|(_, ty)| quote!(#ty::TABLES)));
 
   let more = of
-    .variant_of
+    .written_as
     .as_ref()
     .map(|_| quote!(__attrix_of: ::core::marker::PhantomData,));
 

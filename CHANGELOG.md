@@ -40,3 +40,7 @@ opens a new, empty `## Unreleased` above it.
   `Cx::places` finds a word below any place, and `Cx::in_context` reads an item in another context.
 - The kinds `Bounds`, `Attrs`, `Typed` and `WordsOf`, a list of the words that a group has.
 - A crate that depends on attrix builds without the feature `extra-traits` of `syn`.
+- `on = ..`: a struct is read from a whole item, its words, its parts and its elements, with all faults
+  in one error. `shapes` says which items a macro is for, and `carry` hands attributes on.
+- `from_args`: the same for an attribute macro.
+- `Used` says which parameters of an item a type uses. `is_item`, `name_self` and `where_clause` go with it.

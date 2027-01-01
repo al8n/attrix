@@ -7,7 +7,7 @@ use crate::{
   cx::Cx,
   fault::{Kind, Part},
   place::State,
-  read::{Form, Value, Word, Words},
+  read::{Form, Grouped, Value, Word, Words},
   table::{Forms, Group, Link, Rule, Step, Table},
   write::Writer,
 };
@@ -15,6 +15,11 @@ use crate::{
 /// The checked table as a reference, for a group that names it as another place.
 pub fn table_of<G: Words>() -> &'static Table {
   const { &G::TABLE }
+}
+
+/// The same by the name of a struct whose words are in a group beside it.
+pub fn table_at<G: Grouped>() -> &'static Table {
+  table_of::<G::Group>()
 }
 
 /// Finds whose a word is, and calls `own` or `group` with the index.

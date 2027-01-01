@@ -7,8 +7,11 @@ use std::fmt;
 /// How it is counted is a promise, since a front end that reads something else than Rust builds the
 /// same paths:
 ///
-/// - The items are counted from 0, in the order in which a [`Cx`](crate::Cx) reads them.
-/// - The entries of one level are counted from 0, across all attributes of one item.
+/// - The items are counted from 0, in the order in which a [`Cx`](crate::Cx) reads them. One that is
+///   read with its elements is as many items as it has, in the order of the source: itself, its
+///   parameters, and then its fields, its variants, each before its own fields, or its arguments.
+/// - The entries of one level are counted from 0, across all attributes of one item, and from one
+///   struct to the next if several read the same item.
 /// - The entries in the parentheses of a word, and the elements of a list, are one level below it.
 /// - Nothing inside any other value has a place. A fault in there is at the word.
 ///
