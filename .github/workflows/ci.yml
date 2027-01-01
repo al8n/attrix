@@ -56,6 +56,19 @@ jobs:
       # The profile without `debug_assertions` and overflow checks.
       - run: cargo test --workspace --release
 
+  # The tests have features of `syn` that the crates alone do not ask for.
+  alone:
+    name: alone
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo check -p attrix --lib
+      - run: cargo check -p attrix-derive --lib
+      # A crate of its own, as one that depends on attrix.
+      - run: cargo check --manifest-path outside/Cargo.toml
+
   msrv:
     name: msrv
     runs-on: ubuntu-latest

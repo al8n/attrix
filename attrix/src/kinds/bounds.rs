@@ -21,13 +21,16 @@ use crate::{
 
 /// `word = T: Copy`, `word = "T: Copy, U: Clone"` and `word(T: Copy, U: Clone)`: bounds as in a
 /// `where` clause. It may be repeated, and collects them all.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct Bounds(pub Vec<WherePredicate>);
 
 /// `word(serde(skip), doc = "..")`: attributes to hand on, each without its `#[` and `]`. It may be
 /// repeated, and collects them all.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct Attrs(pub Vec<Attribute>);
+
+by_tokens!(Bounds, |all| quote!(#(#all),*));
+by_tokens!(Attrs, |all| quote!(#(#all)*));
 
 /// What is read behind one `=`.
 #[derive(Clone)]

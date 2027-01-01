@@ -1,5 +1,33 @@
 //! The kinds of values that attrix has itself.
 
+/// `Debug` and `Eq` by the tokens, for a list of syntax. The types of `syn` have them only with its
+/// feature `extra-traits`, whose price everybody would pay who depends on attrix.
+macro_rules! by_tokens {
+  ($ty:ident, |$all:ident| $tokens:expr) => {
+    impl std::fmt::Debug for $ty {
+      fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let $all = &self.0;
+        let all = $tokens;
+        f.debug_tuple(stringify!($ty))
+          .field(&format_args!("{all}"))
+          .finish()
+      }
+    }
+
+    impl PartialEq for $ty {
+      fn eq(&self, other: &Self) -> bool {
+        let text = |$all: &Self| {
+          let $all = &$all.0;
+          $tokens.to_string()
+        };
+        text(self) == text(other)
+      }
+    }
+
+    impl Eq for $ty {}
+  };
+}
+
 mod any;
 mod arg;
 mod bounds;

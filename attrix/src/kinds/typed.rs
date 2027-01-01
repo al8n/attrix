@@ -12,10 +12,12 @@ use crate::{kind, kinds::bare_or_quoted};
 
 /// `word(id: u64, name: "&'static str")`: names with their types, as the arguments of a function
 /// have them, in their order. A name that is there twice is refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Typed(pub Vec<(Ident, Type)>);
 
-kind!(Typed(..), typed, |typed| write(typed));
+by_tokens!(Typed, |all| write(all));
+
+kind!(Typed(..), typed, |typed| write(&typed.0));
 
 fn typed(input: ParseStream<'_>) -> syn::Result<Typed> {
   if input.is_empty() {
@@ -38,7 +40,7 @@ fn typed(input: ParseStream<'_>) -> syn::Result<Typed> {
   Ok(Typed(all))
 }
 
-fn write(Typed(all): &Typed) -> TokenStream {
+fn write(all: &[(Ident, Type)]) -> TokenStream {
   let all = all.iter().map(|(name, ty)| quote!(#name: #ty));
   quote!(#(#all),*)
 }
