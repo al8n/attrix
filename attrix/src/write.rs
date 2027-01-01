@@ -92,8 +92,8 @@ impl Writer {
   }
 
   /// Leaves out what equals its default, but for what a word that is there needs.
-  fn settle(mut self, table: &'static Table) -> Self {
-    while put_back(table, &mut Vec::new(), &mut self.items) {}
+  fn settle(mut self, table: &'static Table, cx: &Cx) -> Self {
+    while put_back(table, cx.context(), &mut Vec::new(), &mut self.items) {}
     self.items.retain(|item| !item.left_out);
     self
   }
@@ -124,10 +124,16 @@ impl Writer {
 }
 
 /// One step of it: what the rules of a table and of its groups ask for.
-fn put_back(table: &'static Table, views: &mut Vec<&'static Group>, items: &mut [Item]) -> bool {
+fn put_back(
+  table: &'static Table,
+  context: &'static str,
+  views: &mut Vec<&'static Group>,
+  items: &mut [Item],
+) -> bool {
   let mut found = false;
   let needs = |link| matches!(link, Link::Needs | Link::NeedsOn);
-  for rule in table.rules.iter().filter(|rule| needs(rule.link)) {
+  let rules = table.rules.iter().filter(|rule| needs(rule.link));
+  for rule in rules.filter(|rule| rule.is_in(Some(context))) {
     let there = match spelled(rule.word, views) {
       Some(word) => items.iter().any(|item| item.name == word && !item.left_out),
       // A layer gives it.
@@ -150,7 +156,7 @@ fn put_back(table: &'static Table, views: &mut Vec<&'static Group>, items: &mut 
   }
   for group in table.groups {
     views.push(group);
-    found |= put_back(group.table, views, items);
+    found |= put_back(group.table, group.context.unwrap_or(context), views, items);
     views.pop();
   }
   found
@@ -189,7 +195,7 @@ pub fn write_group<G: Words>(name: &str, group: &G, cx: &mut Cx) -> TokenStream 
   let mut out = Writer::default();
   group.words_write(&mut out, cx);
   cx.close();
-  out.settle(table_of::<G>()).tokens()
+  out.settle(table_of::<G>(), cx).tokens()
 }
 
 /// Writes one word of a group. What equals the default is left out.
@@ -355,7 +361,7 @@ fn into<G: Words>(value: &G, mut out: Writer, cx: &mut Cx) -> Writer {
   cx.open("", here);
   value.words_write(&mut out, cx);
   cx.close();
-  out.settle(table_of::<G>())
+  out.settle(table_of::<G>(), cx)
 }
 
 /// Writes a group that is the value of a word.
@@ -365,7 +371,7 @@ pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer,
   let mut inner = Writer::default();
   value.words_write(&mut inner, cx);
   cx.close();
-  let inner = inner.settle(table_of::<G>());
+  let inner = inner.settle(table_of::<G>(), cx);
   match &inner.items[..] {
     [] if G::FORMS.has(Forms::ALONE) => out.alone(name),
     [

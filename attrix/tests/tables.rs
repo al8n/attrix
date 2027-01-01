@@ -53,16 +53,19 @@ const CONV: Table = Table {
   rules: &[
     Rule {
       word: "into",
+      only: &[],
       link: Link::NotWith,
       others: &["fn"],
     },
     Rule {
       word: "try",
+      only: &[],
       link: Link::Needs,
       others: &["fn"],
     },
     Rule {
       word: "error",
+      only: &[],
       link: Link::NeedsOn,
       others: &["try"],
     },
@@ -314,6 +317,7 @@ fn words_of_different_contexts_may_share_a_name() {
 fn a_rule_or_a_key_that_names_no_word() {
   const RULES: &[Rule] = &[Rule {
     word: "skip",
+    only: &[],
     link: Link::Needs,
     others: &["vs"],
   }];
@@ -327,6 +331,7 @@ fn a_rule_or_a_key_that_names_no_word() {
   );
   const GHOST: &[Rule] = &[Rule {
     word: "ghost",
+    only: &[],
     link: Link::Needs,
     others: &["skip"],
   }];
@@ -501,4 +506,30 @@ fn a_group_that_holds_itself() {
   assert!(Label::TABLE.contexts.is_empty());
   let label = read::<Label>("list(list(string))").expect("a label");
   assert!(label.list.expect("a list").list.expect("a list").string.0);
+}
+
+#[test]
+fn a_fixed_word_that_the_context_does_not_have() {
+  const INNER: Table = Table {
+    of: "Inner",
+    own: &[Entry {
+      only: &["a"],
+      ..SKIP
+    }],
+    contexts: &[("a", "a"), ("b", "b")],
+    ..Table::EMPTY
+  };
+  const fn fixed(context: &'static str) -> Group {
+    Group {
+      fix: &[("skip", "")],
+      context: Some(context),
+      ..flat("inner", &INNER)
+    }
+  }
+  assert_eq!(
+    refused(top(&[], const { &[fixed("b")] })),
+    "`Top`: `fix` names the word `skip`, which the group `inner` (`Inner`) does not have in the \
+     context `b`"
+  );
+  let _ = top(&[], const { &[fixed("a")] }).checked();
 }

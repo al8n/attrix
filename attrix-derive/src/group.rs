@@ -7,6 +7,7 @@ use syn::{GenericParam, TypeParamBound};
 use crate::{
   input::Without,
   model::{Body, Container, Own, mixed},
+  own_self,
 };
 
 pub fn expand(of: &Container, body: &Body) -> TokenStream {
@@ -31,7 +32,7 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
   let defaults: Vec<_> = body
     .own
     .iter()
-    .filter_map(|(ident, own)| made(ident, own))
+    .filter_map(|(ident, own)| made(of, ident, own))
     .collect();
   let (draft, words) = (draft(of, &fields, &defaults), words(of, body));
   let (short, main) = short(of, body);
@@ -54,11 +55,13 @@ pub fn draft_name() -> Ident {
 
 /// The function that gives a default. In one of its own, no name of the written code is there for
 /// the expression.
-fn made(ident: &Ident, own: &Own) -> Option<TokenStream> {
+fn made(of: &Container, ident: &Ident, own: &Own) -> Option<TokenStream> {
   let Some(Without::Value(value)) = &own.default else {
     return None;
   };
   let ty = &own.ty;
+  // A path in quotes was no token of the input.
+  let value = own_self::in_tokens(value.clone(), &of.own_self);
   Some(quote!(fn #ident() -> #ty { #value }))
 }
 
@@ -127,11 +130,11 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let checked = quote_spanned!(mixed(ident.span())=> Self::RAW.checked());
   let required = own().filter(|(_, own, _)| own.default.is_none());
   let required = required.map(|(_, _, ty)| quote!(#ty::REQUIRED));
-  let required = required.chain(
-    flat()
-      .enumerate()
-      .map(|(i, (_, _, ty))| quote!(Self::RAW.groups[#i].requires(#ty::REQUIRED))),
-  );
+  // Each group by itself, since the table needs this constant where a type holds itself.
+  let required = required.chain(flat().map(|(_, flat, ty)| {
+    let group = of.group(flat);
+    quote!(#group.requires(#ty::REQUIRED))
+  }));
   let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
   let inner = inner.chain(flat().map(|(_, _, ty)| quote!(#ty::INNER)));
 
@@ -233,7 +236,6 @@ fn finish(of: &Container, ident: &Ident, own: &Own, value: &TokenStream) -> Toke
 
 /// The forms of the word that `= value` sets and its name, if the group has one.
 fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
-  let krate = &of.krate;
   let none = quote!(::core::option::Option::None);
   // `= value` sets one word, so the others have to do without one.
   let main = body
@@ -248,9 +250,9 @@ fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
       let own = own
         .map(|(_, own)| of.value(&own.ty))
         .map(|ty| quote!(#ty::REQUIRED));
-      let flat = body.flat.iter().enumerate().map(|(i, (_, flat))| {
-        let ty = of.words(&flat.ty);
-        quote!(<Self as #krate::Words>::RAW.groups[#i].requires(#ty::REQUIRED))
+      let flat = body.flat.iter().map(|(_, flat)| {
+        let (group, ty) = (of.group(flat), of.words(&flat.ty));
+        quote!(#group.requires(#ty::REQUIRED))
       });
       let others = own.chain(flat);
       (

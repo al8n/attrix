@@ -6,6 +6,7 @@ mod choice;
 mod group;
 mod input;
 mod model;
+mod own_self;
 mod table;
 
 use syn::{DeriveInput, parse_macro_input};
@@ -77,6 +78,7 @@ pub fn attrix(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
 }
 
 fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+  let input = own_self::named(input)?;
   let of = model::Container::read(&input)?;
   match &input.data {
     syn::Data::Struct(data) => Ok(group::expand(

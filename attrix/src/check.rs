@@ -80,6 +80,8 @@ struct Side {
 #[derive(Clone, Copy)]
 struct Pair {
   word: Side,
+  /// The contexts of the rule. Empty: all of them.
+  only: &'static [&'static str],
   link: Link,
   other: Side,
 }
@@ -107,6 +109,7 @@ impl All {
     };
     let pair = Pair {
       word: SIDE,
+      only: &[],
       link: Link::Needs,
       other: SIDE,
     };
@@ -124,6 +127,21 @@ impl All {
     while i < self.len {
       if self.names[i].now.is_none() && eq(self.names[i].name, name) {
         return true;
+      }
+      i += 1;
+    }
+    false
+  }
+
+  /// Whether the word is there in a context.
+  const fn has_in(&self, name: &str, context: &str) -> bool {
+    let mut i = 0;
+    while i < self.len {
+      let word = &self.names[i];
+      if word.now.is_none() && eq(word.name, name) {
+        if word.only.is_empty() || is_in(context, word.only) {
+          return true;
+        }
       }
       i += 1;
     }
@@ -323,6 +341,21 @@ const fn check_lists(table: &Table, group: &Group, inner: &All) {
         .push(" does not have")
         .panic();
     }
+    if let Some(context) = group.context {
+      // A word that is not there could not be given its value.
+      if i >= hide.len() + rename.len() && !inner.has_in(name, context) {
+        let text = Text::new()
+          .tick(table.of)
+          .push(": `fix` names the word ")
+          .tick(name);
+        text
+          .push(", which the group ")
+          .group(group)
+          .push(" does not have in the context ")
+          .tick(context)
+          .panic();
+      }
+    }
     let mut j = 0;
     while j < i {
       if eq(nth(group, j).1, name) {
@@ -356,7 +389,6 @@ const fn nth(group: &Group, i: usize) -> (&'static str, &'static str) {
 #[track_caller]
 const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
   let inner = collect(group.table);
-  check_lists(table, group, &inner);
   if let Some(context) = group.context {
     if second(context, group.table.contexts).is_none() {
       let text = Text::new()
@@ -370,6 +402,7 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
         .panic();
     }
   }
+  check_lists(table, group, &inner);
   let mut i = 0;
   while i < inner.len {
     let mut name = inner.names[i];
@@ -423,6 +456,12 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
 /// A rule of a group as the layer above has it, if it can still be broken there.
 #[track_caller]
 const fn seen_from_above(table: &Table, group: &Group, mut pair: Pair) -> Option<Pair> {
+  if let Some(context) = group.context {
+    if !pair.only.is_empty() && !is_in(context, pair.only) {
+      return None;
+    }
+    pair.only = &[];
+  }
   let hidden = pair.other.fixed.is_none() && is_in(pair.other.name, group.hide);
   if pair.word.fixed.is_none() && is_in(pair.word.name, group.hide) {
     return None;
@@ -520,6 +559,7 @@ const fn add_rules(all: &mut All, table: &Table) {
         table,
         Pair {
           word,
+          only: rule.only,
           link: rule.link,
           other,
         },

@@ -1,13 +1,16 @@
 //! What the written type says: its words, and the groups beside them.
 
-use proc_macro2::{Ident, Span, TokenStream, TokenTree};
+use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 use syn::{
   Attribute, DeriveInput, Field, Fields, Generics, Type, Visibility,
   parse::{Parse, ParseStream},
 };
 
-use crate::input::{self, Name, Without};
+use crate::{
+  input::{self, Name, Without},
+  own_self,
+};
 
 /// What stands on the type itself.
 pub struct Container {
@@ -16,6 +19,8 @@ pub struct Container {
   pub variant_of: Option<String>,
   pub vis: Visibility,
   pub generics: Generics,
+  /// What `Self` is for the author.
+  pub own_self: TokenStream,
   pub names: Vec<Name>,
   pub contexts: Vec<(Name, String)>,
   pub elsewhere: Vec<(Type, String)>,
@@ -45,6 +50,7 @@ impl Container {
       variant_of: None,
       vis: input.vis.clone(),
       generics: input.generics.clone(),
+      own_self: own_self::name(&input.ident, &input.generics),
       names,
       contexts,
       elsewhere,
@@ -63,6 +69,7 @@ impl Container {
       variant_of: Some(format!("{}::{ident}", self.ident)),
       vis: Visibility::Inherited,
       generics: self.generics.clone(),
+      own_self: self.own_self.clone(),
       names: Vec::new(),
       contexts: Vec::new(),
       elsewhere: Vec::new(),
@@ -208,7 +215,7 @@ impl Words {
 
   /// `of` is the type that the group is flattened into.
   pub fn flat(self, of: &Ident, name: Name, ty: Type) -> syn::Result<Flat> {
-    if names(ty.to_token_stream(), of) {
+    if is_itself(&ty, of) {
       let text = format!("`{of}` cannot be flattened into itself");
       return Err(syn::Error::new_spanned(ty, text));
     }
@@ -288,12 +295,12 @@ pub fn collect<T>(all: impl Iterator<Item = syn::Result<T>>) -> syn::Result<Vec<
   wrong.map_or(Ok(right), Err)
 }
 
-fn names(tokens: TokenStream, ident: &Ident) -> bool {
-  tokens.into_iter().any(|token| match token {
-    TokenTree::Ident(there) => there == *ident,
-    TokenTree::Group(group) => names(group.stream(), ident),
-    _ => false,
-  })
+/// Whether the type is `ident` itself, and not one in another module or around it.
+fn is_itself(ty: &Type, ident: &Ident) -> bool {
+  matches!(ty, Type::Path(ty) if ty.qself.is_none()
+    && ty.path.leading_colon.is_none()
+    && ty.path.segments.len() == 1
+    && ty.path.segments[0].ident == *ident)
 }
 
 /// Reads the words of every `#[attrix(..)]`.

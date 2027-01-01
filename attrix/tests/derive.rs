@@ -253,3 +253,89 @@ fn a_reader_written_by_hand() {
   assert!(four.is_some());
   assert_eq!(cx.faults()[0].to_string(), "`skip` is given twice");
 }
+
+// One word, which is another one in each context, and whose rule belongs to one of them.
+#[derive(Attrix, Clone, Debug)]
+#[attrix(contexts(a, b))]
+struct Shared {
+  #[attrix(name = mode, only(a), needs(extra))]
+  first: Flag,
+  #[attrix(name = mode, only(b))]
+  second: Flag,
+  #[attrix(default = 3)]
+  extra: u8,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct SharedInB {
+  #[attrix(flatten(context = b), fix(extra = 4))]
+  shared: Shared,
+}
+
+// In `b` nothing needs the word that is hidden.
+#[derive(Attrix, Clone, Debug)]
+struct HiddenInB {
+  #[attrix(flatten(context = b), hide(extra))]
+  shared: Shared,
+}
+
+#[test]
+fn a_rule_belongs_to_its_field_alone() {
+  assert_eq!(
+    read_in::<Shared>("a", "mode").expect_err("wrong"),
+    ["`mode` needs `extra`"]
+  );
+  let value = read_in::<Shared>("b", "mode").expect("right");
+  assert!(value.second.0 && !value.first.0);
+  assert_eq!(write_in("b", &value).as_deref(), Ok("mode"));
+  let value = read_in::<Shared>("a", "mode, extra = 3").expect("right");
+  assert_eq!(write_in("a", &value).as_deref(), Ok("mode , extra = 3"));
+  assert!(read::<SharedInB>("mode").is_ok());
+  assert!(read::<HiddenInB>("mode").is_ok());
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Node<X: Words = ()> {
+  #[attrix(default = Self::LIMIT)]
+  limit: u8,
+  #[attrix(default = "Self::name")]
+  name: u8,
+  child: Option<Box<Self>>,
+  #[attrix(flatten)]
+  extra: X,
+}
+
+impl<X: Words> Node<X> {
+  const LIMIT: u8 = 9;
+
+  fn name() -> u8 {
+    7
+  }
+}
+
+#[test]
+fn self_is_the_type_of_the_author() {
+  let node = read::<Node>("child(limit = 3, child)").expect("right");
+  let child = node.child.expect("written");
+  let last = child.child.expect("written");
+  assert_eq!((node.limit, child.limit, last.limit), (9, 3, 9));
+  assert_eq!(last.name, 7);
+}
+
+mod shared {
+  #[derive(attrix::Attrix, Clone, Debug)]
+  pub struct Options {
+    pub loud: attrix::Flag,
+  }
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Options {
+  #[attrix(flatten)]
+  shared: shared::Options,
+}
+
+#[test]
+fn a_group_of_the_same_name_in_another_module() {
+  assert!(read::<Options>("loud").expect("right").shared.loud.0);
+}
