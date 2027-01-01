@@ -43,3 +43,4 @@ opens a new, empty `## Unreleased` above it.
 - `on = ..`: a struct is read from a whole item, its words, its parts and its elements, with all faults
   in one error. `shapes` says which items a macro is for, and `carry` hands attributes on.
 - `from_args`: the same for an attribute macro.
+- `Used` says which parameters of an item a type uses. `is_item`, `name_self` and `where_clause` go with it.

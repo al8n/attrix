@@ -28,6 +28,7 @@ mod short;
 mod table;
 #[allow(missing_docs)]
 mod through;
+mod used;
 mod write;
 
 #[cfg(doctest)]
@@ -46,6 +47,7 @@ pub use kinds::{
 pub use place::Place;
 pub use read::{Rest, Value, Words};
 pub use syn;
+pub use used::{Used, is_item, name_self, where_clause};
 pub use write::write_group;
 
 /// What the written code names. It changes in any release.
