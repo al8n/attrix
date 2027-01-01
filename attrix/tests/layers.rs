@@ -185,3 +185,59 @@ fn fixes_that_can_be_read() {
   check_fixes::<Upper>().expect("right");
   check_fixes::<Needy>().expect("no fix at all");
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Counted {
+  enabled: Flag,
+  #[attrix(default)]
+  count: u8,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct MayCount {
+  #[attrix(flatten, rename(count = times))]
+  counted: Option<Counted>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct FixCounted {
+  #[attrix(flatten, fix(enabled))]
+  counted: Option<Counted>,
+}
+
+/// The fixed word is that of a group below.
+#[derive(Attrix, Clone, Debug)]
+struct FixBelow {
+  #[attrix(flatten, fix(enabled))]
+  may: MayCount,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct RenameAbove {
+  #[attrix(flatten, rename(count = often))]
+  fixed: FixCounted,
+}
+
+#[test]
+fn an_optional_group_with_a_fixed_word_is_written() {
+  for (text, other) in [
+    ("count = 0", "times = 0"),
+    ("count = 2", "times = 2"),
+    ("", ""),
+  ] {
+    assert_eq!(
+      write(&read::<FixCounted>(text).expect("right")).as_deref(),
+      Ok(text)
+    );
+    let below = read::<FixBelow>(other).expect("right");
+    assert_eq!(write(&below).as_deref(), Ok(other));
+  }
+  let above = read::<RenameAbove>("often = 0").expect("right");
+  assert_eq!(write(&above).as_deref(), Ok("often = 0"));
+  let counted = Some(Counted {
+    enabled: Flag(false),
+    count: 0,
+  });
+  let fault = "the value is without `enabled`, which this macro gives it";
+  assert_eq!(write(&FixCounted { counted }), Err(vec![fault.to_owned()]));
+}

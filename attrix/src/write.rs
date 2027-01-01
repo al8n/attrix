@@ -134,8 +134,13 @@ impl Writer {
   }
 
   /// Leaves out what equals its default, but for what a word that is there needs.
-  fn settle(mut self, table: &'static Table, cx: &Cx) -> Self {
-    while put_back(table, cx.context(), &mut Vec::new(), &mut self) {}
+  fn settle(self, table: &'static Table, cx: &Cx) -> Self {
+    self.settle_in(table, &mut Vec::new(), cx)
+  }
+
+  /// The same for a table that is seen through `views`.
+  fn settle_in(mut self, table: &'static Table, views: &mut Vec<&'static Group>, cx: &Cx) -> Self {
+    while put_back(table, cx.context(), views, &mut self) {}
     self.items.retain(|item| !item.left_out);
     self
   }
@@ -368,26 +373,34 @@ fn visible(own: &'static str, cx: &mut Cx) -> Option<&'static str> {
 
 /// Writes a group whose words stand beside the others.
 pub fn group<G: Words>(group: &'static Group, value: &G, out: &mut Writer, cx: &mut Cx) {
-  let before = cx.faults().len();
+  let (before, first) = (cx.faults().len(), out.items.len());
   cx.through(group, |cx| value.words_write(out, cx));
   if out.only.is_none() && !group.fix.is_empty() && cx.faults().len() == before {
-    cx.within(group, |cx| check_fixed(group, value, cx));
+    let items = out.items[first..].to_vec();
+    cx.within(group, |cx| check_fixed(group, value, items, cx));
   }
 }
 
-/// A fixed word is not written, so what is read back has the value of the layer. Reads the rest
-/// back, and refuses the value if that gives another one.
-fn check_fixed<G: Words>(group: &'static Group, value: &G, cx: &mut Cx) {
+/// A fixed word is not written, so what is read back has the value of the layer. Reads `items`, which
+/// are written for the value, and refuses the value if that gives another one.
+fn check_fixed<G: Words>(group: &'static Group, value: &G, items: Vec<Item>, cx: &mut Cx) {
   let all = level(value, cx);
-  let seen = all
-    .items
-    .iter()
-    .filter(|item| group.fixed(item.name).is_none());
-  let seen = Writer {
-    items: seen.cloned().collect(),
+  let mut seen = Writer {
+    items,
     ..Writer::default()
-  }
-  .tokens();
+  };
+  let rename = |seen: &mut Writer, views: &[&'static Group]| {
+    for item in &mut seen.items {
+      let own = views
+        .iter()
+        .try_fold(item.name, |name, view| view.inner(name));
+      item.name = own.unwrap_or(item.name);
+    }
+  };
+  rename(&mut seen, &cx.views());
+  let seen = &mut seen.settle_in(group.table, &mut vec![group], cx);
+  rename(seen, &[group]);
+  let seen = seen.tokens();
   let mut again = None;
   let read = |cx: &mut Cx| {
     let here = cx.here();
