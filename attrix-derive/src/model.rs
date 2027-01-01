@@ -1,0 +1,407 @@
+//! What the written type says: its words, and the groups beside them.
+
+use proc_macro2::{Ident, Span, TokenStream};
+use quote::{ToTokens, quote};
+use syn::{
+  Attribute, DeriveInput, Field, Fields, Generics, LitStr, Type, Visibility,
+  parse::{Parse, ParseStream},
+};
+
+use crate::{
+  input::{self, Name, Rule, Without},
+  own_self,
+};
+
+/// What stands on the type itself.
+pub struct Container {
+  pub ident: Ident,
+  /// Of a struct that is written for the fields of a variant: the enum and the variant.
+  pub variant_of: Option<String>,
+  pub vis: Visibility,
+  pub generics: Generics,
+  /// What `Self` is for the author.
+  pub own_self: TokenStream,
+  pub names: Vec<Name>,
+  pub contexts: Vec<(Name, String)>,
+  pub elsewhere: Vec<(Type, String)>,
+  pub key: Option<Name>,
+  pub library: Option<String>,
+  pub krate: TokenStream,
+}
+
+impl Container {
+  pub fn read(input: &DeriveInput) -> syn::Result<Self> {
+    let (mut names, mut contexts, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut key, mut library, mut krate) = (None, None, None);
+    each(&input.attrs, |word, input| match word.text.as_str() {
+      "name" => input::list(input, &mut names, Name::parse),
+      "contexts" => input::list(input, &mut contexts, input::context),
+      "elsewhere" => input::list(input, &mut elsewhere, input::other),
+      "key" => input::once(&mut key, word, input::value(input, Name::parse)?),
+      "of" => input::once(&mut library, word, input::value(input, input::text)?),
+      "crate" => input::once(&mut krate, word, input::value(input, input::path)?),
+      _ => Err(input::unknown(
+        word,
+        "`name`, `contexts`, `elsewhere`, `key`, `of`, `crate`",
+      )),
+    })?;
+    Ok(Self {
+      ident: input.ident.clone(),
+      variant_of: None,
+      vis: input.vis.clone(),
+      generics: input.generics.clone(),
+      own_self: own_self::name(&input.ident, &input.generics),
+      names,
+      contexts,
+      elsewhere,
+      key,
+      library,
+      krate: krate.map_or_else(|| quote!(::attrix), ToTokens::into_token_stream),
+    })
+  }
+}
+
+impl Container {
+  /// Of the struct that is written for the fields of a variant.
+  pub fn variant(&self, ident: &Ident) -> Self {
+    Self {
+      ident: Ident::new(&format!("__AttrixVariant{ident}"), mixed(ident.span())),
+      variant_of: Some(format!("{}::{ident}", self.ident)),
+      vis: Visibility::Inherited,
+      generics: self.generics.clone(),
+      own_self: self.own_self.clone(),
+      names: Vec::new(),
+      contexts: Vec::new(),
+      elsewhere: Vec::new(),
+      key: None,
+      library: self
+        .library
+        .clone()
+        .or(self.names.first().map(|name| name.text.clone())),
+      krate: self.krate.clone(),
+    }
+  }
+}
+
+/// A word.
+pub struct Own {
+  pub name: Name,
+  pub ty: Type,
+  /// Each with what stands behind the word now.
+  pub was: Vec<(Name, String)>,
+  pub default: Option<Without>,
+  pub main: bool,
+  pub rules: Vec<Rule>,
+  pub only: Vec<Name>,
+  pub feature: Option<String>,
+  pub no_eq: bool,
+  pub no_alone: bool,
+  pub no_empty: bool,
+  pub allow_same: bool,
+  pub join: bool,
+  pub doc: String,
+}
+
+/// A group whose words stand beside the others.
+pub struct Flat {
+  pub name: Name,
+  pub ty: Type,
+  pub hide: Vec<Name>,
+  pub rename: Vec<(Name, Name)>,
+  pub fix: Vec<(Name, String)>,
+  pub context: Option<Name>,
+}
+
+/// The fields of a struct, each list in their order.
+pub struct Body {
+  pub own: Vec<(Ident, Own)>,
+  pub flat: Vec<(Ident, Flat)>,
+}
+
+/// The words of `#[attrix(..)]` on a field.
+#[derive(Default)]
+pub struct Words {
+  name: Option<Name>,
+  was: Vec<(Name, Option<LitStr>)>,
+  default: Option<Without>,
+  main: Option<()>,
+  rules: Vec<Rule>,
+  only: Vec<Name>,
+  feature: Option<String>,
+  no_eq: Option<()>,
+  no_alone: Option<()>,
+  no_empty: Option<()>,
+  allow_same: Option<()>,
+  join: Option<()>,
+  flatten: Option<()>,
+  context: Option<Name>,
+  hide: Vec<Name>,
+  rename: Vec<(Name, Name)>,
+  fix: Vec<(Name, String)>,
+  /// All that are written, in their order.
+  seen: Vec<Name>,
+}
+
+impl Words {
+  fn read(attrs: &[Attribute]) -> syn::Result<Self> {
+    let mut words = Self::default();
+    each(attrs, |word, input| words.one(word, input))?;
+    let of_group = ["flatten", "hide", "rename", "fix"];
+    let (word, text) = match words.flatten {
+      Some(()) => (
+        words
+          .seen
+          .iter()
+          .find(|word| !of_group.contains(&&*word.text)),
+        "is for a word, and not for a group that is flattened",
+      ),
+      None => (words.seen(&of_group), "is for a group, and needs `flatten`"),
+    };
+    if let Some(word) = word {
+      return Err(syn::Error::new(
+        word.span,
+        format!("`{}` {text}", word.text),
+      ));
+    }
+    Ok(words)
+  }
+
+  /// The first of these that is written.
+  fn seen(&self, names: &[&str]) -> Option<&Name> {
+    self.seen.iter().find(|word| names.contains(&&*word.text))
+  }
+
+  fn one(&mut self, word: &Name, input: ParseStream<'_>) -> syn::Result<()> {
+    self.seen.push(word.clone());
+    match word.text.as_str() {
+      "name" => input::once(&mut self.name, word, input::value(input, Name::parse)?),
+      "was" => input::list(input, &mut self.was, input::earlier),
+      "default" => input::once(&mut self.default, word, input::default(input)?),
+      "main" => input::once(&mut self.main, word, ()),
+      "needs" | "needs_one_of" | "not_with" => {
+        self.rules.push(input::rule(word, input)?);
+        Ok(())
+      }
+      "only" => input::list(input, &mut self.only, Name::parse),
+      "feature" => input::once(&mut self.feature, word, input::value(input, input::text)?),
+      "no_eq" => input::once(&mut self.no_eq, word, ()),
+      "no_alone" => input::once(&mut self.no_alone, word, ()),
+      "allow_same" => input::once(&mut self.allow_same, word, ()),
+      "no_empty" => input::once(&mut self.no_empty, word, ()),
+      "join" => input::once(&mut self.join, word, ()),
+      "flatten" => {
+        input::once(&mut self.flatten, word, ())?;
+        if !input::is_open(input) {
+          return Ok(());
+        }
+        let content;
+        syn::parenthesized!(content in input);
+        input::entries(&content, |word, input| match word.text.as_str() {
+          "context" => input::once(&mut self.context, word, input::value(input, Name::parse)?),
+          _ => Err(input::unknown(word, "`context`")),
+        })
+      }
+      "hide" => input::list(input, &mut self.hide, Name::parse),
+      "rename" => input::list(input, &mut self.rename, input::renamed),
+      "fix" => input::list(input, &mut self.fix, input::fixed),
+      _ => Err(input::unknown(
+        word,
+        "`name`, `was`, `default`, `main`, `needs`, `needs_one_of`, `not_with`, `only`, `feature`, `no_eq`, \
+         `no_alone`, `no_empty`, `join`, `allow_same`, `flatten`, \
+         `hide`, `rename`, `fix`",
+      )),
+    }
+  }
+
+  /// Of the value of a variant, which has no name and takes none.
+  pub fn none(attrs: &[Attribute]) -> syn::Result<()> {
+    each(attrs, |word, _| {
+      let text = format!(
+        "`{}` stands on the variant, and not on its value",
+        word.text
+      );
+      Err(syn::Error::new(word.span, text))
+    })
+  }
+
+  /// Of a variant, which takes fewer words.
+  pub fn of_variant(attrs: &[Attribute], fields: &Fields) -> syn::Result<Self> {
+    let words = Self::read(attrs)?;
+    let refuse = |names: &[&str], text: &str| match words.seen(names) {
+      Some(word) => Err(syn::Error::new(word.span, text)),
+      None => Ok(()),
+    };
+    refuse(
+      &["main", "join", "needs", "needs_one_of", "not_with"],
+      "`main`, `join` and the rules are for a field: one variant stands alone",
+    )?;
+    if !matches!(fields, Fields::Unnamed(_)) {
+      refuse(
+        &["flatten"],
+        "`flatten` is for a variant that holds a group",
+      )?;
+    }
+    if !matches!((&words.default, fields), (Some(Without::Own), Fields::Unit)) {
+      refuse(
+        &["default"],
+        "`default` is for a variant without a value, and has none itself",
+      )?;
+    }
+    Ok(words)
+  }
+
+  pub fn is_flat(&self) -> bool {
+    self.flatten.is_some()
+  }
+
+  /// `of` is the type that the group is flattened into.
+  pub fn flat(self, of: &Ident, name: Name, ty: Type) -> syn::Result<Flat> {
+    if is_itself(&ty, of) {
+      let text = format!("`{of}` cannot be flattened into itself");
+      return Err(syn::Error::new_spanned(ty, text));
+    }
+    Ok(self.into_flat(name, ty))
+  }
+
+  fn into_flat(self, name: Name, ty: Type) -> Flat {
+    Flat {
+      name,
+      ty,
+      hide: self.hide,
+      rename: self.rename,
+      fix: self.fix,
+      context: self.context,
+    }
+  }
+
+  pub fn own(self, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
+    let name = self.name.unwrap_or(name);
+    let was = self.was.into_iter().map(|(old, now)| {
+      let rest = now.map(|now| behind(&name.text, &now)).transpose()?;
+      Ok((old, rest.unwrap_or_default()))
+    });
+    Ok(Own {
+      was: collect(was)?,
+      name,
+      ty,
+      default: self.default,
+      main: self.main.is_some(),
+      rules: self.rules,
+      only: self.only,
+      feature: self.feature,
+      no_eq: self.no_eq.is_some(),
+      no_alone: self.no_alone.is_some(),
+      no_empty: self.no_empty.is_some(),
+      allow_same: self.allow_same.is_some(),
+      join: self.join.is_some(),
+      doc,
+    })
+  }
+}
+
+/// What stands behind the word in `word(..)`. The user of a layer may have another name for it.
+fn behind(word: &str, form: &LitStr) -> syn::Result<String> {
+  let text = form.value();
+  match text.strip_prefix(word) {
+    Some(rest) if rest.trim_start().starts_with(['(', '=']) => Ok(rest.to_owned()),
+    _ => {
+      let text = format!("this is a form of the word itself, such as `{word}(..)`");
+      Err(syn::Error::new(form.span(), text))
+    }
+  }
+}
+
+impl Body {
+  /// `of` is the type that they belong to.
+  pub fn read(of: &Ident, fields: &Fields) -> syn::Result<Self> {
+    let (mut own, mut flat) = (Vec::new(), Vec::new());
+    if let Fields::Unnamed(fields) = fields {
+      let text = "`Attrix` is for a struct with named fields";
+      return Err(syn::Error::new_spanned(fields, text));
+    }
+    for (ident, field) in collect(fields.iter().map(|field| Self::field(of, field)))? {
+      match field {
+        Ok(word) => own.push((ident, word)),
+        Err(group) => flat.push((ident, group)),
+      }
+    }
+    let mut main = own.iter().filter(|(_, own): &&(_, Own)| own.main);
+    if let (Some(_), Some((_, second))) = (main.next(), main.next()) {
+      let text = "two fields are `main`, and `= value` can only set one";
+      return Err(syn::Error::new(second.name.span, text));
+    }
+    Ok(Self { own, flat })
+  }
+
+  fn field(of: &Ident, field: &Field) -> syn::Result<(Ident, Result<Own, Flat>)> {
+    let words = Words::read(&field.attrs)?;
+    let ident = field.ident.clone().expect("the fields have names");
+    let (name, ty) = (Name::of(&ident), field.ty.clone());
+    if words.flatten.is_none() {
+      return Ok((ident, Ok(words.own(name, ty, doc(&field.attrs))?)));
+    }
+    Ok((ident, Err(words.flat(of, name, ty)?)))
+  }
+}
+
+/// All of them, or all errors.
+pub fn collect<T>(all: impl Iterator<Item = syn::Result<T>>) -> syn::Result<Vec<T>> {
+  let (mut right, mut wrong) = (Vec::new(), None::<syn::Error>);
+  for one in all {
+    match (one, &mut wrong) {
+      (Ok(one), _) => right.push(one),
+      (Err(error), Some(all)) => all.combine(error),
+      (Err(error), None) => wrong = Some(error),
+    }
+  }
+  wrong.map_or(Ok(right), Err)
+}
+
+/// Whether the type is `ident` itself, and not one in another module or around it.
+fn is_itself(ty: &Type, ident: &Ident) -> bool {
+  matches!(ty, Type::Path(ty) if ty.qself.is_none()
+    && ty.path.leading_colon.is_none()
+    && ty.path.segments.len() == 1
+    && ty.path.segments[0].ident == *ident)
+}
+
+/// Reads the words of every `#[attrix(..)]`.
+fn each(
+  attrs: &[Attribute],
+  mut one: impl FnMut(&Name, ParseStream<'_>) -> syn::Result<()>,
+) -> syn::Result<()> {
+  for attr in attrs.iter().filter(|attr| attr.path().is_ident("attrix")) {
+    attr.parse_args_with(|input: ParseStream<'_>| input::entries(input, &mut one))?;
+  }
+  Ok(())
+}
+
+/// The first paragraph of the `///`, in one line.
+pub fn doc(attrs: &[Attribute]) -> String {
+  let lines = attrs.iter().filter_map(|attr| match &attr.meta {
+    syn::Meta::NameValue(meta) if meta.path.is_ident("doc") => match &meta.value {
+      syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Str(lit),
+        ..
+      }) => Some(lit.value()),
+      _ => None,
+    },
+    _ => None,
+  });
+  let all: Vec<String> = lines
+    .collect::<Vec<_>>()
+    .join("\n")
+    .lines()
+    .map(|line| line.trim().to_owned())
+    .collect();
+  let first = all
+    .iter()
+    .skip_while(|line| line.is_empty())
+    .take_while(|line| !line.is_empty());
+  first.cloned().collect::<Vec<_>>().join(" ")
+}
+
+/// A span that hides the names of the written code from what the author wrote.
+pub fn mixed(span: Span) -> Span {
+  span.resolved_at(Span::mixed_site())
+}
