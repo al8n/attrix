@@ -136,7 +136,7 @@ pub fn other(input: ParseStream<'_>) -> syn::Result<(Type, String)> {
 pub fn earlier(input: ParseStream<'_>) -> syn::Result<(Name, Option<LitStr>)> {
   let old = input.parse()?;
   let now = match input.peek(Token![=]) {
-    true => Some(value(input, LitStr::parse)?),
+    true => Some(value(input, |input| input.parse::<LitStr>())?),
     false => None,
   };
   Ok((old, now))
@@ -169,7 +169,7 @@ fn part(input: ParseStream<'_>) -> syn::Result<Part> {
     .is_ok_and(|word| word == "note");
   if is_note && input.peek2(Token![=]) && input.peek3(LitStr) {
     input.parse::<Ident>()?;
-    return value(input, LitStr::parse).map(Part::Note);
+    return value(input, |input| input.parse::<LitStr>()).map(Part::Note);
   }
   needed(input).map(Part::Word)
 }
