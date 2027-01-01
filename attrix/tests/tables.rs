@@ -507,3 +507,29 @@ fn a_group_that_holds_itself() {
   let label = read::<Label>("list(list(string))").expect("a label");
   assert!(label.list.expect("a list").list.expect("a list").string.0);
 }
+
+#[test]
+fn a_fixed_word_that_the_context_does_not_have() {
+  const INNER: Table = Table {
+    of: "Inner",
+    own: &[Entry {
+      only: &["a"],
+      ..SKIP
+    }],
+    contexts: &[("a", "a"), ("b", "b")],
+    ..Table::EMPTY
+  };
+  const fn fixed(context: &'static str) -> Group {
+    Group {
+      fix: &[("skip", "")],
+      context: Some(context),
+      ..flat("inner", &INNER)
+    }
+  }
+  assert_eq!(
+    refused(top(&[], const { &[fixed("b")] })),
+    "`Top`: `fix` names the word `skip`, which the group `inner` (`Inner`) does not have in the \
+     context `b`"
+  );
+  let _ = top(&[], const { &[fixed("a")] }).checked();
+}

@@ -133,6 +133,21 @@ impl All {
     false
   }
 
+  /// Whether the word is there in a context.
+  const fn has_in(&self, name: &str, context: &str) -> bool {
+    let mut i = 0;
+    while i < self.len {
+      let word = &self.names[i];
+      if word.now.is_none() && eq(word.name, name) {
+        if word.only.is_empty() || is_in(context, word.only) {
+          return true;
+        }
+      }
+      i += 1;
+    }
+    false
+  }
+
   const fn earlier(&self, name: &str) -> bool {
     let mut i = 0;
     while i < self.len {
@@ -326,6 +341,21 @@ const fn check_lists(table: &Table, group: &Group, inner: &All) {
         .push(" does not have")
         .panic();
     }
+    if let Some(context) = group.context {
+      // A word that is not there could not be given its value.
+      if i >= hide.len() + rename.len() && !inner.has_in(name, context) {
+        let text = Text::new()
+          .tick(table.of)
+          .push(": `fix` names the word ")
+          .tick(name);
+        text
+          .push(", which the group ")
+          .group(group)
+          .push(" does not have in the context ")
+          .tick(context)
+          .panic();
+      }
+    }
     let mut j = 0;
     while j < i {
       if eq(nth(group, j).1, name) {
@@ -359,7 +389,6 @@ const fn nth(group: &Group, i: usize) -> (&'static str, &'static str) {
 #[track_caller]
 const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
   let inner = collect(group.table);
-  check_lists(table, group, &inner);
   if let Some(context) = group.context {
     if second(context, group.table.contexts).is_none() {
       let text = Text::new()
@@ -373,6 +402,7 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
         .panic();
     }
   }
+  check_lists(table, group, &inner);
   let mut i = 0;
   while i < inner.len {
     let mut name = inner.names[i];
