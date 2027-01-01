@@ -4,7 +4,7 @@ mod common;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use attrix::Words;
+use attrix::{Flag, Words};
 use common::*;
 
 /// The text with which a table does not compile.

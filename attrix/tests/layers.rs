@@ -2,7 +2,7 @@
 
 mod common;
 
-use attrix::check_fixes;
+use attrix::{Flag, check_fixes};
 use common::*;
 
 group! {

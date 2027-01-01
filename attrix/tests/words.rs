@@ -2,7 +2,7 @@
 
 mod common;
 
-use attrix::Words;
+use attrix::{Flag, Words};
 use common::*;
 
 group! {
@@ -202,6 +202,7 @@ fn a_long_list_is_not_printed() {
     fn words_finish((): (), _: &mut attrix::Cx) -> Option<Self> {
       Some(Self)
     }
+    fn words_write(&self, _: &mut p::Writer, _: &mut attrix::Cx) {}
   }
   let twelve = faults::<List<false>>("zzzz");
   assert!(twelve[0].ends_with("`kkkk`, `llll`"), "{twelve:?}");

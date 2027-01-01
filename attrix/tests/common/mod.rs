@@ -2,7 +2,7 @@
 #![allow(dead_code, unused_imports, unused_macros)]
 
 pub use attrix::{__private as p, read_attributes, read_group};
-use attrix::{Cx, Value, Words, syn};
+use attrix::{Cx, Flag, Value, Words, syn};
 pub use p::{Entry, Feature, Forms, Group, Link, Rule, Table};
 use p::{Slot, Span, State, Word};
 use syn::parse::{ParseStream, Parser};
@@ -98,6 +98,15 @@ macro_rules! group {
           i += 1;)*)?
           Some(Self { $($own: $own?,)* $($($flat: $flat?,)*)? })
         }
+
+        fn words_write(&self, out: &mut p::Writer, cx: &mut Cx) {
+          let mut i = 0;
+          $(p::write_word(&Self::TABLE.own[i], &self.$own, None, out, cx);
+          i += 1;)*
+          $(let mut i = 0;
+          $(p::write_flat(&Self::TABLE.groups[i], &self.$flat, out, cx);
+          i += 1;)*)?
+        }
       }
 
       impl Value for $name {
@@ -132,6 +141,10 @@ macro_rules! group {
         ) -> Option<Self> {
           draft.finish::<Self>(name, cx)
         }
+
+        fn value_write(&self, name: &'static str, out: &mut p::Writer, cx: &mut Cx) {
+          p::write_nested(name, self, out, cx)
+        }
       }
 
       const _: &p::Table = &<$name as Words>::TABLE;
@@ -139,28 +152,6 @@ macro_rules! group {
   };
 }
 pub(crate) use group;
-
-/// The word alone.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Flag(pub bool);
-
-impl Value for Flag {
-  const FORMS: Forms = Forms::ALONE;
-  const REQUIRED: bool = false;
-  type Draft = Slot<Self>;
-
-  fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
-    draft.read(word, cx, |_, _| Some(Self(true)));
-  }
-
-  fn value_state(draft: &Self::Draft) -> State {
-    draft.state()
-  }
-
-  fn value_finish(draft: Self::Draft, _: &'static str, _: &mut Cx) -> Option<Self> {
-    draft.finish_or(Self(false))
-  }
-}
 
 macro_rules! plain {
   ($ty:ident($inner:ty), $forms:expr, $read:expr) => {
@@ -185,6 +176,11 @@ macro_rules! plain {
 
       fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
         draft.finish(name, cx)
+      }
+
+      fn value_write(&self, name: &'static str, out: &mut p::Writer, cx: &mut Cx) {
+        let value = &self.0;
+        p::write_value(name, quote::quote!(#value), out, cx);
       }
     }
   };
@@ -245,4 +241,86 @@ pub fn marked<G: Words>(source: &str) -> Vec<(String, String, String)> {
     (fault.to_string(), at, fault.place().to_string())
   };
   cx.faults().iter().map(fault).collect()
+}
+
+/// Writes a group as what stands in `#[x(..)]`, in a context.
+pub fn write_in<G: Words>(context: &'static str, group: &G) -> Result<String, Vec<String>> {
+  let mut cx = Cx::new(context);
+  let tokens = attrix::write_group("x", group, &mut cx);
+  match cx.faults() {
+    [] => Ok(tokens.to_string()),
+    faults => Err(faults.iter().map(ToString::to_string).collect()),
+  }
+}
+
+pub fn write<G: Words>(group: &G) -> Result<String, Vec<String>> {
+  write_in("", group)
+}
+
+/// A group of the one word `v`.
+#[derive(Clone, Debug)]
+pub struct One<V>(pub V);
+
+/// A group of the words `v` and `w`.
+#[derive(Clone, Debug)]
+pub struct Two<V>(pub V, pub Flag);
+
+impl<V: Value> Words for One<V> {
+  const RAW: Table = Table {
+    of: "One",
+    own: &[Entry::of::<V>("v")],
+    ..Table::EMPTY
+  };
+  const TABLE: Table = Self::RAW.checked();
+  const REQUIRED: bool = V::REQUIRED;
+  type Draft = V::Draft;
+
+  fn words_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    V::value_read(draft, word, cx);
+  }
+
+  fn words_state(draft: &Self::Draft, _: Option<&str>) -> State {
+    V::value_state(draft)
+  }
+
+  fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self> {
+    V::value_finish(draft, "v", cx).map(Self)
+  }
+
+  fn words_write(&self, out: &mut p::Writer, cx: &mut Cx) {
+    p::write_word(&Self::TABLE.own[0], &self.0, None, out, cx);
+  }
+}
+
+impl<V: Value> Words for Two<V> {
+  const RAW: Table = Table {
+    of: "Two",
+    own: &[Entry::of::<V>("v"), Entry::of::<Flag>("w")],
+    ..Table::EMPTY
+  };
+  const TABLE: Table = Self::RAW.checked();
+  const REQUIRED: bool = V::REQUIRED;
+  type Draft = (V::Draft, <Flag as Value>::Draft);
+
+  fn words_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    match word.name {
+      "v" => V::value_read(&mut draft.0, word, cx),
+      _ => Flag::value_read(&mut draft.1, word, cx),
+    }
+  }
+
+  fn words_state(draft: &Self::Draft, _: Option<&str>) -> State {
+    V::value_state(&draft.0)
+  }
+
+  fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self> {
+    let value = V::value_finish(draft.0, "v", cx);
+    let flag = Flag::value_finish(draft.1, "w", cx);
+    Some(Self(value?, flag?))
+  }
+
+  fn words_write(&self, out: &mut p::Writer, cx: &mut Cx) {
+    p::write_word(&Self::TABLE.own[0], &self.0, None, out, cx);
+    p::write_word(&Self::TABLE.own[1], &self.1, None, out, cx);
+  }
 }

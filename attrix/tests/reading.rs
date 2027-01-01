@@ -2,7 +2,7 @@
 
 mod common;
 
-use attrix::{Cx, Place, Words, syn};
+use attrix::{Cx, Flag, Place, Words, syn};
 use common::*;
 use syn::parse::Parser;
 
@@ -380,6 +380,7 @@ impl Words for Silent {
   fn words_finish((): (), _: &mut Cx) -> Option<Self> {
     None
   }
+  fn words_write(&self, _: &mut p::Writer, _: &mut Cx) {}
 }
 
 #[test]
