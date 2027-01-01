@@ -5,7 +5,7 @@ mod common;
 
 use std::{borrow::Cow, collections::BTreeMap, marker::PhantomData};
 
-use attrix::{Attrix, Each, Flag, List, Named, Text, Value, Words};
+use attrix::{Attrix, Bounds, Each, Flag, Func, List, Named, Text, Typed, Value, Words};
 use common::*;
 use syn::Ident;
 
@@ -205,4 +205,71 @@ fn a_default_of_the_whole_struct() {
   let at = p::Span::call_site();
   let value = WithDefault::<u32, 5>::from_attributes(at, &[attr]).expect("right");
   assert_eq!(value.size, 2);
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Values {
+  ty: List<syn::Type>,
+  bound: Bounds,
+  args: Option<Typed>,
+  with: Option<Func>,
+  on: Flag,
+}
+
+#[test]
+fn what_a_user_writes_as_a_value() {
+  for ty in [
+    "&'a str",
+    "Page<'static, T, 16>",
+    "Page<'static, T, { N + 1 }, 'x', -1, true>",
+    "Map<K, Vec<Option<V>>>",
+    "[[u8; N]; { N * 2 }]",
+    "T::Item",
+    "<T as Tr<'a, U, 3>>::Out<'b, { N }>",
+    "dyn for<'a> Fn(&'a T, Page<'a, T, N>) -> Map<A, B> + Send + 'static",
+    "for<'a> fn(&'a T) -> &'a [u8; N]",
+    "impl Iterator<Item = (A, B)>",
+  ] {
+    let plain = format!("ty = {ty}, on");
+    let of = |text: &str| {
+      let values = read::<Values>(text).unwrap_or_else(|faults| panic!("{text}: {faults:?}"));
+      assert!(values.on.0, "{text}");
+      write(&values).expect("it can be written")
+    };
+    let same = of(&plain);
+    // How a token is spaced is not the point.
+    assert_eq!(same.replace(' ', ""), plain.replace(' ', ""));
+    assert_eq!(of(&format!("ty = {ty:?}, on")), same);
+    let two = of(&format!("ty({ty}, Map<A, B>), on"));
+    assert_eq!(of(&format!("ty({ty:?}, \"Map<A, B>\"), on")), two);
+    let args = of(&format!("args(a: {ty}, b: Map<A, B>), on"));
+    assert_eq!(of(&format!("args(a: {ty:?}, b: Map<A, B>), on")), args);
+  }
+  for bound in [
+    "T: Copy + 'a",
+    "'a: 'b + 'c",
+    "for<'a> F: Fn(&'a T, [u8; N]) -> Map<A, B>",
+    "Page<'static, T, { N + 1 }>: Tr<A, Out = B>",
+    "T::Item: ?Sized",
+  ] {
+    let values = |text: &str| read::<Values>(text).expect(text).bound;
+    let one = values(&format!("bound = {bound}, on"));
+    assert_eq!(
+      (one.0.len(), &one),
+      (1, &values(&format!("bound = {bound:?}, on")))
+    );
+    let two = values(&format!("bound({bound}, U: A<B, C>)"));
+    assert_eq!(
+      (two.0.len(), &two),
+      (2, &values(&format!("bound = \"{bound}, U: A<B, C>\"")))
+    );
+  }
+  for func in [
+    "Page::<'static, T, 16>::new",
+    "<T as Tr<A, B>>::make::<{ N + 1 }>",
+  ] {
+    let text = format!("with = {func:?}, on");
+    assert!(read::<Values>(&text).expect("right").with.is_some());
+    assert!(read::<Values>(&text.replace('"', "")).expect("right").on.0);
+  }
 }
