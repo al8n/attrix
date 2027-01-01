@@ -195,3 +195,36 @@ fn a_word_of_another_group_keeps_no_rule() {
   assert!(read_in::<Elsewhere>("on_list", "run, a").is_err());
   assert!(read_in::<Elsewhere>("on_item", "run, a").is_ok());
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Size {
+  #[attrix(main, needs(unit), not_with(auto))]
+  amount: Option<u8>,
+  unit: Flag,
+  auto: Flag,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Sized {
+  #[attrix(join)]
+  size: Size,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Wide {
+  #[attrix(flatten, rename(size = width))]
+  sized: Sized,
+}
+
+#[test]
+fn a_rule_names_the_word_that_is_written() {
+  assert_eq!(faults::<Wide>("width = 5"), ["`width` needs `unit`"]);
+  assert_eq!(
+    faults::<Wide>("width(amount = 5)"),
+    ["`amount` needs `unit`"]
+  );
+  assert_eq!(
+    faults::<Wide>("width(auto, unit), width = 5"),
+    ["`width` cannot stand beside `auto`"]
+  );
+}

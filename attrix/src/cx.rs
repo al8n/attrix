@@ -408,7 +408,14 @@ impl Cx {
     views.fold(own, |name, group| group.outer(name)).to_owned()
   }
 
-  /// The same, and `None` if the user does not have the word.
+  /// What the user wrote at the place of a group's own name. It is another word if that stands for
+  /// this one, as `size` does in `size = 5`.
+  pub(crate) fn word_at(&self, place: &Place, own: &'static str) -> String {
+    let written = self.written.get(place);
+    written.map_or_else(|| self.spell(own), |written| written.word.clone())
+  }
+
+  /// The same as [`spell`](Self::spell), and `None` if the user does not have the word.
   pub(crate) fn seen(&self, own: &'static str) -> Option<String> {
     let mut views = self.level().views.iter().rev();
     let name = views.try_fold(own, |name, group| {

@@ -201,20 +201,20 @@ fn needed(rule: &Rule, other: &str, name: String) -> String {
 fn not_with(word: &'static str, at: &State, other: &'static str, there: &State, cx: &mut Cx) {
   match (at, there) {
     (State::At(a), State::At(b)) => {
-      let (last, word, other) = if a > b {
-        (a, word, other)
+      let (last, first, word, other) = if a > b {
+        (a, b, word, other)
       } else {
-        (b, other, word)
+        (b, a, other, word)
       };
-      let (word, other) = (cx.spell(word), cx.spell(other));
+      let (word, other) = (cx.word_at(last, word), cx.word_at(first, other));
       cx.fault(last, Part::Word, Kind::NotWith { word, other });
     }
     (State::Fixed, State::At(written)) => {
-      let word = cx.spell(other);
+      let word = cx.word_at(written, other);
       cx.fault(written, Part::Word, Kind::NotHere { word });
     }
     (State::At(written), State::Fixed) => {
-      let word = cx.spell(word);
+      let word = cx.word_at(written, word);
       cx.fault(written, Part::Word, Kind::NotHere { word });
     }
     _ => {}
@@ -224,7 +224,7 @@ fn not_with(word: &'static str, at: &State, other: &'static str, there: &State, 
 fn needs(word: &'static str, at: &State, others: Vec<String>, cx: &mut Cx) {
   match at {
     State::At(place) => {
-      let word = cx.spell(word);
+      let word = cx.word_at(place, word);
       cx.fault(place, Part::Word, Kind::Needs { word, others });
     }
     _ => cx.missing_of(others),
