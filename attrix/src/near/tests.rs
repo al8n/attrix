@@ -1,8 +1,7 @@
-use super::*;
+use crate::alike::{distance, nearest};
 
 fn near(word: &str, names: &[&str]) -> Option<String> {
-  let names: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
-  nearest(word, &names)
+  nearest(word, names.iter().copied()).map(str::to_owned)
 }
 
 #[test]
@@ -15,8 +14,8 @@ fn distances() {
     ("repr", "rper", 1),
     ("kitten", "sitting", 3),
   ] {
-    assert_eq!(distance(a, b), far, "{a} {b}");
-    assert_eq!(distance(b, a), far, "{b} {a}");
+    assert_eq!(distance(a.as_bytes(), b.as_bytes()), far, "{a} {b}");
+    assert_eq!(distance(b.as_bytes(), a.as_bytes()), far, "{b} {a}");
   }
 }
 

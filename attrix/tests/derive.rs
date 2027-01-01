@@ -392,10 +392,7 @@ fn a_flattened_group_in_a_box() {
   assert!(boxed.all.as_ref().expect("written").loud.0);
   assert_eq!(write(&boxed).as_deref(), Ok("skip , noisy"));
   assert!(read::<Boxed>("skip").expect("right").all.is_none());
-  assert_eq!(
-    faults::<Boxed>("loud"),
-    ["unknown word `loud` in `#[x(..)]`; it takes `skip`, `noisy`, `list`"]
-  );
+  assert_eq!(faults::<Boxed>("loud"), ["`loud` stands in `list(..)`"]);
 }
 
 #[derive(Attrix, Clone, Debug)]
