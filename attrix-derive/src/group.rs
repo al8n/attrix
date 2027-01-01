@@ -108,11 +108,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let checked = quote_spanned!(mixed(ident.span())=> Self::RAW.checked());
   let required = own().filter(|(_, own, _)| own.default.is_none());
   let required = required.map(|(_, _, ty)| quote!(#ty::REQUIRED));
-  // Each group by itself, since the table needs this constant where a type holds itself.
-  let required = required.chain(flat().map(|(_, flat, ty)| {
-    let group = of.group(flat);
-    quote!((#group).requires(#ty::REQUIRED))
-  }));
+  let required = required.chain(flat().map(|(_, flat, _)| of.requires(flat)));
   let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
   let inner = inner.chain(flat().map(|(_, _, ty)| quote!(#ty::INNER)));
 
@@ -225,10 +221,7 @@ fn value(of: &Container, body: &Body) -> TokenStream {
       let own = own
         .map(|(_, own)| of.value(&own.ty))
         .map(|ty| quote!(#ty::REQUIRED));
-      let flat = body.flat.iter().map(|(_, flat)| {
-        let (group, ty) = (of.group(flat), of.words(&flat.ty));
-        quote!((#group).requires(#ty::REQUIRED))
-      });
+      let flat = body.flat.iter().map(|(_, flat)| of.requires(flat));
       let others = own.chain(flat);
       (
         quote!(false #(|| #others)*),

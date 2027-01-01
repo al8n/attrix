@@ -69,7 +69,7 @@ impl Container {
     }
   }
 
-  pub fn group(&self, flat: &Flat) -> TokenStream {
+  fn group(&self, flat: &Flat) -> TokenStream {
     let (p, ty, name) = (self.hidden(), &flat.ty, &flat.name.text);
     let hide = texts(&flat.hide);
     let rename = flat.rename.iter().map(|(own, new)| {
@@ -86,6 +86,19 @@ impl Container {
     });
     let group = quote_spanned!(mixed(ty.span())=> #p::Group::of::<#ty>(#name));
     quote!(#p::Group { hide: #hide, rename: &[#(#rename),*], fix: &[#(#fix),*], #context ..#group })
+  }
+
+  /// Whether the user has to write a word of the group.
+  ///
+  /// Only a fixed word makes the table count, which may need this very constant where a type holds
+  /// itself.
+  pub fn requires(&self, flat: &Flat) -> TokenStream {
+    let ty = self.words(&flat.ty);
+    if flat.fix.is_empty() {
+      return quote!(#ty::REQUIRED);
+    }
+    let group = self.group(flat);
+    quote!((#group).requires(#ty::REQUIRED))
   }
 
   /// The table as it is written. `one_of`: of its words and groups only one may be there.
