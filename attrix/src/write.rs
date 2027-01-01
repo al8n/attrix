@@ -51,6 +51,8 @@ pub struct Writer {
   items: Vec<Item>,
   /// The only word that is asked for, as the user writes it.
   only: Option<&'static str>,
+  /// The word that is written does not take `= ..`.
+  no_eq: bool,
 }
 
 impl Writer {
@@ -209,8 +211,27 @@ pub fn word<V: Value>(
   if out.only.is_some_and(|only| only != cx.spell(entry.name)) {
     return;
   }
-  let written = one(entry.name, value, cx);
-  let without = default.map(|default| cx.unheard(|cx| one(entry.name, default, cx)));
+  let mut written = Writer {
+    no_eq: entry.no_eq,
+    ..Writer::default()
+  };
+  value.value_write(entry.name, &mut written, cx);
+  let is_refused = |item: &Item| match &item.tail {
+    Tail::Alone => false,
+    Tail::Eq(_) => entry.no_eq,
+    Tail::Paren(all) => entry.no_empty && all.is_empty(),
+  };
+  if written.items.iter().any(is_refused) {
+    return unwritten(cx.spell(entry.name), cx);
+  }
+  let without = default.map(|default| {
+    let mut without = Writer {
+      no_eq: entry.no_eq,
+      ..Writer::default()
+    };
+    cx.unheard(|cx| default.value_write(entry.name, &mut without, cx));
+    without
+  });
   let left_out = without
     .as_ref()
     .is_some_and(|without| written.same(without));
@@ -380,14 +401,14 @@ pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer,
         tail: Tail::Eq(value),
         ..
       },
-    ] if G::FORMS.has(Forms::EQ) && G::MAIN == Some(*main) => {
+    ] if G::MAIN == Some(*main) && G::FORMS.has(Forms::EQ) && !out.no_eq => {
       out.eq(name, value.clone());
     }
     [
       item @ Item {
         tail: Tail::Alone, ..
       },
-    ] if G::FORMS.has(Forms::EQ) && G::TABLE.choice => out.eq(name, item.tokens()),
+    ] if G::TABLE.choice && !out.no_eq => out.eq(name, item.tokens()),
     _ => out.paren(name, inner.tokens()),
   }
 }
@@ -434,7 +455,7 @@ pub(crate) fn list<V: Value>(name: &'static str, values: &[V], out: &mut Writer,
   }
   match &mut all[..] {
     [] => {}
-    [one] => out.eq(name, std::mem::take(one)),
+    [one] if !out.no_eq => out.eq(name, std::mem::take(one)),
     _ => out.paren(name, quote!(#(#all),*)),
   }
 }

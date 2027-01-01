@@ -94,6 +94,8 @@ pub struct Own {
   pub not_with: Vec<Name>,
   pub only: Vec<Name>,
   pub feature: Option<String>,
+  pub no_eq: bool,
+  pub no_empty: bool,
   pub doc: String,
 }
 
@@ -124,6 +126,8 @@ pub struct Words {
   not_with: Vec<Name>,
   only: Vec<Name>,
   feature: Option<String>,
+  no_eq: Option<()>,
+  no_empty: Option<()>,
   flatten: Option<()>,
   context: Option<Name>,
   hide: Vec<Name>,
@@ -173,6 +177,8 @@ impl Words {
       "not_with" => input::list(input, &mut self.not_with, Name::parse),
       "only" => input::list(input, &mut self.only, Name::parse),
       "feature" => input::once(&mut self.feature, word, input::value(input, input::text)?),
+      "no_eq" => input::once(&mut self.no_eq, word, ()),
+      "no_empty" => input::once(&mut self.no_empty, word, ()),
       "flatten" => {
         input::once(&mut self.flatten, word, ())?;
         if !input::is_open(input) {
@@ -190,7 +196,8 @@ impl Words {
       "fix" => input::list(input, &mut self.fix, input::fixed),
       _ => Err(input::unknown(
         word,
-        "`name`, `was`, `default`, `main`, `needs`, `not_with`, `only`, `feature`, `flatten`, \
+        "`name`, `was`, `default`, `main`, `needs`, `not_with`, `only`, `feature`, `no_eq`, \
+         `no_empty`, `flatten`, \
          `hide`, `rename`, `fix`",
       )),
     }
@@ -268,6 +275,8 @@ impl Words {
       not_with: self.not_with,
       only: self.only,
       feature: self.feature,
+      no_eq: self.no_eq.is_some(),
+      no_empty: self.no_empty.is_some(),
       doc,
     }
   }

@@ -79,9 +79,7 @@ impl<T: Value> Value for List<T> {
     draft.reads = draft.reads.saturating_add(1);
     match word.form {
       Form::Paren(input) if input.is_empty() => {
-        let kind = Kind::Value {
-          text: format!("`{}()` names nothing", word.written),
-        };
+        let kind = Kind::nothing_in(word.written);
         cx.fault(&word.place(cx), Part::Value, kind);
       }
       Form::Paren(input) => {

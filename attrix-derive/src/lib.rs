@@ -40,6 +40,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `needs(a, b = true)` | the word needs those, and `b` not as `b = false` |
 /// | `not_with(a, b)` | the word stands beside none of those |
 /// | `only(on_field)` | the contexts that have the word |
+/// | `no_eq` | the word is not written as `word = ..`, and a list with one entry is `word(a)` |
+/// | `no_empty` | `word()` is refused |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |
 ///
 /// # On a field that is a group
@@ -66,8 +68,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `Map { key: T }` | the word with a group, of these fields: `map(key = ..)`. Each field is `Clone` |
 /// | `#[attrix(flatten)] Of(T)` | the words of the group `T`, without one for the variant |
 ///
-/// A word is the variant's name in snake case. A variant takes `name`, `was`, `only` and `feature`,
-/// as a field does, or what a flattened group takes. `default` is for one without a value, which is
+/// A word is the variant's name in snake case. A variant takes `name`, `was`, `only`, `feature`,
+/// `no_eq` and `no_empty`, as a field does, or what a flattened group takes. `default` is for one without a value, which is
 /// then the one that nobody has to write. On the enum stand the words that a struct has.
 #[proc_macro_derive(Attrix, attributes(attrix))]
 pub fn attrix(input: proc_macro::TokenStream) -> proc_macro::TokenStream {

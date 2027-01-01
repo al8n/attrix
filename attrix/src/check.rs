@@ -1,6 +1,6 @@
 //! The check of a table, in a constant: what it refuses does not compile.
 
-use crate::table::{Entry, Feature, Group, Link, Table};
+use crate::table::{Entry, Feature, Forms, Group, Link, Table};
 
 /// The most words that a table may have, those of its groups and all earlier names included.
 const MAX_WORDS: usize = 256;
@@ -290,6 +290,25 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
       .tick(own.name)
       .push(why);
     text.push("; use `Option` or give it a default").panic();
+  }
+  let has_eq = own.forms.has(Forms::EQ);
+  if own.no_eq && !(has_eq && (own.forms.has(Forms::ALONE) || own.forms.has(Forms::PAREN))) {
+    let text = Text::new().tick(table.of).push(": `no_eq` is for a word");
+    text
+      .push(" that has the form `= ..` and another one, and ")
+      .tick(own.name)
+      .push(" has not both")
+      .panic();
+  }
+  if own.no_empty && !own.forms.has(Forms::PAREN) {
+    let text = Text::new()
+      .tick(table.of)
+      .push(": `no_empty` is for a word");
+    text
+      .push(" that has parentheses, and ")
+      .tick(own.name)
+      .push(" has none")
+      .panic();
   }
   let (required, only) = (own.required, own.only);
   all.add(

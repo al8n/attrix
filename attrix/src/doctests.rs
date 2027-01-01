@@ -122,3 +122,30 @@ struct Derived;
 /// struct Top { skip: attrix::Flag, #[attrix(flatten(context = on_feld))] view: View }
 /// ```
 struct InContext;
+
+/// `no_eq` and `no_empty` ask for a form that the word has:
+///
+/// ```
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   #[attrix(no_eq)]
+///   ids: attrix::List<u8>,
+/// }
+/// ```
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   #[attrix(no_eq)]
+///   id: u8,
+/// }
+/// ```
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   #[attrix(no_empty)]
+///   id: u8,
+/// }
+/// ```
+struct Forms;

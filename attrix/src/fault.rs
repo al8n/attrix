@@ -143,6 +143,13 @@ pub enum Kind {
 }
 
 impl Kind {
+  /// The parentheses of a word are empty, and it asks for something in them.
+  pub(crate) fn nothing_in(word: &str) -> Self {
+    Self::Value {
+      text: format!("`{word}()` names nothing"),
+    }
+  }
+
   /// The same for a word that stands in the parentheses of another one.
   pub(crate) fn form_in(around: &str, word: &str, forms: Forms) -> Self {
     match Self::form(word, forms) {

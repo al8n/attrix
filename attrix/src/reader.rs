@@ -96,8 +96,8 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
     (_, true) => Forms::PAREN,
     _ => Forms::ALONE,
   };
-  if !entry.forms.has(form) {
-    return cx.fault(place, Part::Word, Kind::form(&written, entry.forms));
+  if !entry.takes().has(form) {
+    return cx.fault(place, Part::Word, Kind::form(&written, entry.takes()));
   }
   let word = |form| {
     let state = State::At(place.clone());
@@ -121,6 +121,9 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
     cx.fault(place, Part::Word, Kind::TooDeep);
   } else if let Ok((span, content)) = parenthesized(input) {
     cx.value_at(place, span, false);
+    if entry.no_empty && content.is_empty() {
+      return cx.fault(place, Part::Value, Kind::nothing_in(&written));
+    }
     cx.open(&written, place.clone());
     take(word(Form::Paren(&content)), cx);
     if !content.is_empty() {

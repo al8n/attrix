@@ -397,3 +397,31 @@ fn a_flattened_group_in_a_box() {
     ["unknown word `loud` in `#[x(..)]`; it takes `skip`, `noisy`, `list`"]
   );
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Forms {
+  #[attrix(no_empty)]
+  skip: Option<shared::Options>,
+  #[attrix(no_eq)]
+  reserved: List<u32>,
+  #[attrix(no_eq)]
+  row: Option<Row>,
+}
+
+#[test]
+fn forms_that_the_author_refuses() {
+  for (text, short) in [
+    ("skip", "skip"),
+    ("skip(loud)", "skip (loud)"),
+    ("reserved(3)", "reserved (3)"),
+    ("reserved(3, 7)", "reserved (3 , 7)"),
+    ("row", "row"),
+    ("row(on = false)", "row (on = false)"),
+  ] {
+    let forms = read::<Forms>(text).expect("right");
+    assert_eq!(write(&forms).as_deref(), Ok(short));
+  }
+  assert_eq!(faults::<Forms>("skip()"), ["`skip()` names nothing"]);
+  assert_eq!(faults::<Forms>("reserved = 3"), ["write `reserved(..)`"]);
+  assert_eq!(faults::<Forms>("row = false"), ["write `row` or `row(..)`"]);
+}

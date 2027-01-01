@@ -56,6 +56,10 @@ pub struct Entry {
   /// Names of earlier versions.
   pub was: &'static [&'static str],
   pub feature: Option<Feature>,
+  /// The user does not write `word = ..`, which the type could read.
+  pub no_eq: bool,
+  /// `word()` is refused.
+  pub no_empty: bool,
   /// The contexts that have the word. Empty: all of them.
   pub only: &'static [&'static str],
   pub doc: &'static str,
@@ -70,8 +74,18 @@ impl Entry {
       required: V::REQUIRED,
       was: &[],
       feature: None,
+      no_eq: false,
+      no_empty: false,
       only: &[],
       doc: "",
+    }
+  }
+
+  /// The forms that the user may write.
+  pub(crate) fn takes(&self) -> Forms {
+    match self.no_eq {
+      true => Forms(self.forms.0 & !Forms::EQ.0),
+      false => self.forms,
     }
   }
 

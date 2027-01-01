@@ -37,6 +37,12 @@ impl Container {
       let was = texts(&own.was);
       some.extend(quote!(was: #was,));
     }
+    if own.no_eq {
+      some.extend(quote!(no_eq: true,));
+    }
+    if own.no_empty {
+      some.extend(quote!(no_empty: true,));
+    }
     if !own.only.is_empty() {
       let only = texts(&own.only);
       some.extend(quote!(only: #only,));
