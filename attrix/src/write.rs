@@ -451,6 +451,25 @@ fn into<G: Words>(value: &G, mut out: Writer, cx: &mut Cx) -> Writer {
   out.settle(table_of::<G>(), cx)
 }
 
+/// Writes a group whose words stand beside the others, and which is `default` without them.
+pub fn group_or<G: Words>(
+  flat: &'static Group,
+  value: &G,
+  default: &G,
+  out: &mut Writer,
+  cx: &mut Cx,
+) {
+  if !flat.fix.is_empty() || out.only.is_some() {
+    return group(flat, value, out, cx);
+  }
+  let is_it = cx.caught_in(|cx| cx.through(flat, |cx| level(value, cx).same(&level(default, cx))));
+  if !is_it {
+    some(flat.table.of.to_owned(), out, cx, |out, cx| {
+      group(flat, value, out, cx)
+    });
+  }
+}
+
 /// Writes a group that is the value of a word.
 pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer, cx: &mut Cx) {
   let (word, here) = (cx.spell(name), cx.here());

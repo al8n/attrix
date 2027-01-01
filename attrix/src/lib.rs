@@ -46,7 +46,7 @@ pub mod __private {
   pub use crate::{
     choice::{Choice, one_of, write_flat_variant, write_variant},
     draft::{Nested, Slot},
-    group::{finish_group, finish_or, read, rules, state, table_of},
+    group::{finish_group, finish_group_or, finish_or, read, rules, state, table_of},
     place::State,
     read::{Form, Word},
     table::{Entry, Feature, Forms, Group, Link, OtherTable, Rule, Step, Table},

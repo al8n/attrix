@@ -88,6 +88,19 @@ pub fn finish_group<G: Words>(
   cx.through(group, |cx| G::words_finish(draft, cx))
 }
 
+/// The same for a group that is `default` if the user writes none of its words.
+pub fn finish_group_or<G: Words>(
+  group: &'static Group,
+  draft: G::Draft,
+  cx: &mut Cx,
+  default: impl FnOnce() -> G,
+) -> Option<G> {
+  match G::words_state(&draft, None) {
+    State::No if group.fix.is_empty() => Some(default()),
+    _ => finish_group(group, draft, cx),
+  }
+}
+
 fn fix<G: Words>(
   group: &'static Group,
   draft: &mut G::Draft,

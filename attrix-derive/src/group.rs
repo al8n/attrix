@@ -118,7 +118,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   );
   // At the type's name, where a text of the check then stands.
   let checked = quote_spanned!(mixed(ident.span())=> <Self as #krate::Words>::RAW.checked());
-  let required = own().filter(|(_, own, _)| own.default.is_none());
+  let required = own().filter(|(_, own, _)| own.default.is_none() && of.default.is_none());
   let required = required.map(|(_, _, ty)| quote!(#ty::REQUIRED));
   let required = required.chain(flat().map(|(_, flat, _)| of.requires(flat)));
   let inner = own().map(|(_, _, ty)| quote!(#ty::TABLES));
@@ -141,8 +141,11 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let state_flat = by_index(state_flat, &no);
   let finish_own = own().map(|(ident, own, _)| of.finish_word(ident, own));
   let finish_flat = flat().enumerate().map(|(i, (ident, flat, _))| {
-    let ty = &flat.ty;
-    quote!(#p::finish_group::<#ty>(&<Self as #krate::Words>::TABLE.groups[#i], draft.#ident, cx))
+    let (ty, group) = (&flat.ty, quote!(&<Self as #krate::Words>::TABLE.groups[#i]));
+    match of.without(ident, ty, None) {
+      Some(default) => quote!(#p::finish_group_or::<#ty>(#group, draft.#ident, cx, || #default)),
+      None => quote!(#p::finish_group::<#ty>(#group, draft.#ident, cx)),
+    }
   });
   let names: Vec<_> = own()
     .map(|(ident, ..)| ident)
@@ -166,9 +169,21 @@ fn words(of: &Container, body: &Body) -> TokenStream {
     );
     quote!(#p::write_word(#entry, #value, #default, out, cx);)
   });
-  let write_flat = flat().enumerate().map(
-    |(i, (ident, ..))| quote!(#p::write_flat(&<Self as #krate::Words>::TABLE.groups[#i], &self.#ident, out, cx);),
-  );
+  let write_flat = flat().enumerate().map(|(i, (ident, ..))| {
+    let group = quote!(&<Self as #krate::Words>::TABLE.groups[#i]);
+    match whole {
+      Some(_) => quote!(#p::write_flat_or(#group, &self.#ident, &whole.#ident, out, cx);),
+      None => quote!(#p::write_flat(#group, &self.#ident, out, cx);),
+    }
+  });
+  let write_rest = body.rest.iter().map(|Rest { ident, .. }| {
+    let default = match whole {
+      Some(_) => quote!(::core::option::Option::Some(&whole.#ident)),
+      None => quote!(::core::option::Option::None),
+    };
+    let entry = quote!(&<Self as #krate::Words>::TABLE.rest[0]);
+    quote!(#p::write_rest(#entry, &self.#ident, #default, out, cx);)
+  });
   quote! {
     #[automatically_derived]
     impl #generics #krate::Words for #ident #args #bounds {
@@ -195,11 +210,13 @@ fn words(of: &Container, body: &Body) -> TokenStream {
       fn words_finish(draft: <Self as #krate::Words>::Draft, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
         let state = |name: &str| Self::words_state(&draft, ::core::option::Option::Some(name));
         #p::rules(&<Self as #krate::Words>::TABLE, state, cx);
+        #whole
         #(let #locals = #finished;)*
         ::core::option::Option::Some(Self { #(#names: #locals?,)* #(#skipped)* #more })
       }
 
       fn words_write(&self, out: &mut #p::Writer, cx: &mut #krate::Cx) {
+        #whole
         #(#write_own)*
         #(#write_flat)*
       }
@@ -219,7 +236,7 @@ fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
       let own = body
         .own
         .iter()
-        .filter(|(other, own)| other != ident && own.default.is_none());
+        .filter(|(other, own)| other != ident && own.default.is_none() && of.default.is_none());
       let own = own
         .map(|(_, own)| of.value(&own.ty))
         .map(|ty| quote!(#ty::REQUIRED));

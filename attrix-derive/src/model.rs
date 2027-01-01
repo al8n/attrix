@@ -27,6 +27,13 @@ pub struct Container {
   pub contexts: Vec<(Name, String)>,
   pub elsewhere: Vec<(Type, String)>,
   pub key: Option<Name>,
+  pub rename_all: Option<Case>,
+  /// What the words have that are not written, as a value of the type.
+  pub default: Option<Without>,
+  /// What the word alone means.
+  pub alone: Option<Without>,
+  /// Reads `word = ..`.
+  pub eq: Option<TokenStream>,
   pub library: Option<String>,
   pub krate: TokenStream,
 }
@@ -35,11 +42,21 @@ impl Container {
   pub fn read(input: &DeriveInput) -> syn::Result<Self> {
     let (mut names, mut contexts, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
     let (mut key, mut library, mut krate) = (None, None, None);
+    let (mut rename_all, mut default, mut alone, mut eq) = (None, None, None, None);
+    let data = &input.data;
     each(&input.attrs, |word, input| match word.text.as_str() {
       "name" => input::list(input, &mut names, Name::parse),
       "contexts" => input::list(input, &mut contexts, input::context),
       "elsewhere" => input::list(input, &mut elsewhere, input::other),
       "key" => input::once(&mut key, word, input::value(input, Name::parse)?),
+      "rename_all" => input::once(&mut rename_all, word, input::value(input, Case::parse)?),
+      "default" if matches!(data, Data::Enum(_)) => {
+        let text = "`default` of an enum stands on one of its variants";
+        Err(syn::Error::new(word.span, text))
+      }
+      "default" => input::once(&mut default, word, input::default(input)?),
+      "alone" => input::once(&mut alone, word, input::given(input)?),
+      "eq" => input::once(&mut eq, word, input::value(input, input::function)?),
       "of" => input::once(&mut library, word, input::value(input, input::text)?),
       "crate" => input::once(&mut krate, word, input::value(input, input::path)?),
       _ => Err(input::unknown(
@@ -57,6 +74,10 @@ impl Container {
       contexts,
       elsewhere,
       key,
+      rename_all,
+      default,
+      alone,
+      eq,
       library,
       krate: krate.map_or_else(|| quote!(::attrix), ToTokens::into_token_stream),
     })
@@ -76,6 +97,10 @@ impl Container {
       contexts: Vec::new(),
       elsewhere: Vec::new(),
       key: None,
+      rename_all: None,
+      default: None,
+      alone: None,
+      eq: None,
       library: self
         .library
         .clone()

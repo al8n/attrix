@@ -30,7 +30,7 @@ impl Container {
   fn entry(&self, own: &Own, one_of: bool) -> TokenStream {
     let (p, ty, name) = (self.hidden(), &own.ty, &own.name.text);
     let mut some = TokenStream::new();
-    if one_of || own.default.is_some() {
+    if one_of || own.default.is_some() || self.default.is_some() {
       some.extend(quote!(required: false,));
     }
     if !own.was.is_empty() {
@@ -112,6 +112,9 @@ impl Container {
   /// itself.
   pub fn requires(&self, flat: &Flat) -> TokenStream {
     let ty = self.words(&flat.ty);
+    if self.default.is_some() {
+      return quote!(false);
+    }
     if flat.fix.is_empty() {
       return quote!(#ty::REQUIRED);
     }

@@ -29,6 +29,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `contexts(on_type, on_field = "a field")` | the places that it is read at, and how a text calls them. `Cx::new` is given one, and `from_attributes` and `Parse`, which have none, are not written. A group that a word holds, or that is flattened, has those of the group that it stands in; it names them itself only to call them otherwise |
 /// | `elsewhere(TypeWords = "a type")` | another group, whose words are refused with "`x` is for a type" |
 /// | `key = word` | the word that tells two entries of an `Each` apart |
+/// | `rename_all = "camelCase"` | the case of every word that has no `name`: `lowercase`, `UPPERCASE`, `snake_case`, `SCREAMING_SNAKE_CASE`, `camelCase` or `PascalCase`. A field's `_` stays in the first two, as it does in serde. Of an enum it is for the variants, and not for their fields |
+/// | `default`, `default = value`, `default = "path::to::f"` | one value of the struct, which has what each word holds that is not written. A field's own `default` goes before it. Every field is `Clone` |
+/// | `alone = value` | what the word means that holds the struct, with nothing behind it |
+/// | `eq = f` | `f` reads what stands behind `word =`, where `main` is not enough. It is a `fn(ParseStream<'_>) -> syn::Result<Self>` |
 /// | `of = "library"` | whose the features are; otherwise it is the first `name`, or the crate |
 /// | `crate = ::path` | where attrix is |
 ///

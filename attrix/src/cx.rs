@@ -288,6 +288,13 @@ impl Cx {
     faults.into_iter().next()
   }
 
+  /// Whether it is so, and without a fault. Forgets the faults of it.
+  pub(crate) fn caught_in(&mut self, run: impl FnOnce(&mut Self) -> bool) -> bool {
+    let mut is_so = false;
+    let fault = self.caught(|cx| is_so = run(cx));
+    is_so && fault.is_none()
+  }
+
   /// Begins the next item.
   pub(crate) fn item(&mut self, span: Span) -> Place {
     self.items.push(span);
