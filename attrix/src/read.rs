@@ -82,7 +82,7 @@ impl<'a> Word<'a> {
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is no group of words",
   label = "this type has no words",
-  note = "a struct that derives `Attrix` is one, and so is an `Option` of it"
+  note = "a struct that derives `Attrix` is one, and so are an `Option` and a `Box` of it"
 )]
 pub trait Words: Sized + Clone {
   /// The table as it is written: a literal alone, since what it borrows has to live for ever.

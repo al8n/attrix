@@ -120,3 +120,29 @@ impl<G: Words> Words for Option<G> {
     }
   }
 }
+
+/// The same words. Only the value and its draft are in a box, so that a large group takes less
+/// room in what holds it.
+impl<G: Words> Words for Box<G> {
+  const RAW: Table = G::RAW;
+  const TABLE: Table = G::TABLE;
+  const INNER: () = G::INNER;
+  const REQUIRED: bool = G::REQUIRED;
+  type Draft = Box<G::Draft>;
+
+  fn words_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    G::words_read(draft, word, cx);
+  }
+
+  fn words_state(draft: &Self::Draft, name: Option<&str>) -> State {
+    G::words_state(draft, name)
+  }
+
+  fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self> {
+    G::words_finish(*draft, cx).map(Box::new)
+  }
+
+  fn words_write(&self, out: &mut Writer, cx: &mut Cx) {
+    G::words_write(self, out, cx);
+  }
+}

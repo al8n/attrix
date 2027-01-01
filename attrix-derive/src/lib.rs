@@ -46,7 +46,7 @@ use syn::{DeriveInput, parse_macro_input};
 ///
 /// | | |
 /// |---|---|
-/// | `flatten`, `flatten(context = on_field)` | the words of the field's type stand beside the others, read in the context that is given |
+/// | `flatten`, `flatten(context = on_field)` | the words of the field's type stand beside the others, read in the context that is given. The type may be an `Option` or a `Box` of a group |
 /// | `hide(a, b)` | the user does not have these words |
 /// | `rename(a = b)` | the user writes `b` for the group's `a` |
 /// | `fix(a, b = value)` | the group gets these, and the user does not have them |

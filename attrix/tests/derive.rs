@@ -378,3 +378,22 @@ fn a_group_that_holds_what_it_is_flattened_into() {
   let list = layer.inside.list.expect("written");
   assert!(list.inside.list.expect("written").inside.loud.0);
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Boxed {
+  skip: Flag,
+  #[attrix(flatten, rename(loud = noisy))]
+  all: Option<Box<Inside>>,
+}
+
+#[test]
+fn a_flattened_group_in_a_box() {
+  let boxed = read::<Boxed>("skip, noisy").expect("right");
+  assert!(boxed.all.as_ref().expect("written").loud.0);
+  assert_eq!(write(&boxed).as_deref(), Ok("skip , noisy"));
+  assert!(read::<Boxed>("skip").expect("right").all.is_none());
+  assert_eq!(
+    faults::<Boxed>("loud"),
+    ["unknown word `loud` in `#[x(..)]`; it takes `skip`, `noisy`, `list`"]
+  );
+}
