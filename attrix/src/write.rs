@@ -78,7 +78,7 @@ pub struct Writer {
   /// The only word that is asked for, as the user writes it.
   only: Option<&'static str>,
   /// The word that is written does not take `= ..`.
-  no_eq: bool,
+  pub(crate) no_eq: bool,
   /// It does not stand alone.
   pub(crate) no_alone: bool,
   /// Several of the word that is written would be read as one.
@@ -372,7 +372,7 @@ pub(crate) fn is_silent<V: Value>(name: &'static str, value: &V, cx: &mut Cx) ->
   cx.unheard(|cx| one(name, value, cx).items.is_empty() && cx.faults().len() == before)
 }
 
-fn fault(kind: Kind, cx: &mut Cx) {
+pub(crate) fn fault(kind: Kind, cx: &mut Cx) {
   let here = cx.here();
   cx.fault(&here, Part::Word, kind);
 }

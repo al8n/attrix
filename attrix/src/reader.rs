@@ -49,9 +49,10 @@ pub(crate) fn values(word: &str, input: ParseStream<'_>, cx: &mut Cx, take: Take
   });
 }
 
-type One<'t> = &'t mut dyn FnMut(ParseStream<'_>, &Place, &mut Cx);
+pub(crate) type One<'t> = &'t mut dyn FnMut(ParseStream<'_>, &Place, &mut Cx);
 
-fn entries(input: ParseStream<'_>, cx: &mut Cx, one: One<'_>) {
+/// Reads what stands between the commas of one level.
+pub(crate) fn entries(input: ParseStream<'_>, cx: &mut Cx, one: One<'_>) {
   while !input.is_empty() {
     let place = cx.next();
     let start = input.fork();
@@ -160,7 +161,9 @@ fn says_false(input: ParseStream<'_>) -> bool {
   ahead.parse::<LitBool>().is_ok_and(|lit| !lit.value) && ends(ahead.cursor())
 }
 
-fn parenthesized<'a>(input: ParseStream<'a>) -> syn::Result<(proc_macro2::Span, ParseBuffer<'a>)> {
+pub(crate) fn parenthesized<'a>(
+  input: ParseStream<'a>,
+) -> syn::Result<(proc_macro2::Span, ParseBuffer<'a>)> {
   let content;
   let paren = syn::parenthesized!(content in input);
   Ok((paren.span.join(), content))
