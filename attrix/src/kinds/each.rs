@@ -3,7 +3,7 @@
 use crate::{
   cx::Cx,
   fault::{Kind, Part},
-  place::State,
+  place::{Place, State},
   read::{Form, Value, Word, Words},
   reader,
   table::{Forms, OtherTable},
@@ -98,6 +98,16 @@ impl<G: Words + Value> Value for Each<G> {
       .iter()
       .map(|(one, _)| G::value_state(one))
       .fold(State::No, State::first)
+  }
+
+  fn value_also(draft: &Self::Draft) -> Vec<Place> {
+    let places = |(one, _): &(<G as Value>::Draft, _)| {
+      let first = G::value_state(one).at().cloned();
+      first.into_iter().chain(G::value_also(one))
+    };
+    let mut all: Vec<_> = draft.all.iter().flat_map(places).collect();
+    all.sort();
+    all.into_iter().skip(1).collect()
   }
 
   fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {

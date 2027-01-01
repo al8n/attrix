@@ -8,7 +8,7 @@ use std::{
 use crate::{
   cx::Cx,
   kinds::List,
-  place::State,
+  place::{Place, State},
   read::{Value, Word},
   table::Forms,
   write::{self, Writer},
@@ -35,6 +35,10 @@ macro_rules! sets {
 
       fn value_state(draft: &Self::Draft) -> State {
         List::<T>::value_state(draft)
+      }
+
+      fn value_also(draft: &Self::Draft) -> Vec<Place> {
+        List::<T>::value_also(draft)
       }
 
       fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {

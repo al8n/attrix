@@ -10,7 +10,7 @@ use syn::{Ident, ext::IdentExt};
 use crate::{
   cx::Cx,
   kinds::Named,
-  place::State,
+  place::{Place, State},
   read::{Rest, Value, Word},
   table::{Forms, OtherTable},
   write::{self, Writer},
@@ -80,6 +80,10 @@ macro_rules! maps {
 
       fn value_state(draft: &Self::Draft) -> State {
         Named::<V>::value_state(draft)
+      }
+
+      fn value_also(draft: &Self::Draft) -> Vec<Place> {
+        Named::<V>::value_also(draft)
       }
 
       fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {

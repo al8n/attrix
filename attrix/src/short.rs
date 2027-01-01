@@ -3,7 +3,7 @@
 use crate::{
   cx::Cx,
   draft::{Nested, twice},
-  place::State,
+  place::{Place, State},
   read::{Form, Value, Word, Words},
   write::{self, Writer},
 };
@@ -66,6 +66,10 @@ impl<D: Default + Clone, G: Words<Draft = D>> Short<D, G> {
       State::No => self.nested.state(),
       state => state.clone(),
     }
+  }
+
+  pub fn also(&self) -> Vec<Place> {
+    self.nested.also()
   }
 
   pub fn finish(self, name: &'static str, cx: &mut Cx) -> Option<G> {

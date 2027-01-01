@@ -6,12 +6,15 @@ use crate::{
   cx::Cx,
   fault::Part,
   place::{Place, State},
-  read::{Value, Word},
-  table::{Forms, OtherTable},
+  read::{Value, Word, Words},
+  table::{Forms, OtherTable, Table},
   write::Writer,
 };
 
 /// A value, and where it was written: for an error that is found long after reading.
+///
+/// `Each<Given<G>>` says it of each entry. A group that is flattened stands where the first of its
+/// words does.
 #[derive(Clone, Debug)]
 pub struct Given<T> {
   /// The value.
@@ -22,6 +25,26 @@ pub struct Given<T> {
   pub span: Span,
   /// Its place, which also is its order among the others. `None` if the user did not write it.
   pub place: Option<Place>,
+  /// The places of the others, where the word stands several times and all of them are this value.
+  pub also: Vec<Place>,
+}
+
+impl<T> Given<T> {
+  /// All places where it was written, in their order.
+  pub fn places(&self) -> impl Iterator<Item = &Place> {
+    self.place.iter().chain(&self.also)
+  }
+
+  fn at(value: T, place: Option<Place>, also: Vec<Place>, cx: &Cx) -> Self {
+    let at = place.clone().unwrap_or_else(|| cx.here());
+    Self {
+      value,
+      word: cx.span(&at, Part::Word),
+      span: cx.span(&at, Part::Value),
+      place,
+      also,
+    }
+  }
 }
 
 /// A value that nobody wrote.
@@ -33,6 +56,7 @@ impl<T> From<T> for Given<T> {
       word: here,
       span: here,
       place: None,
+      also: Vec::new(),
     }
   }
 }
@@ -60,20 +84,43 @@ impl<T: Value> Value for Given<T> {
     T::value_state(draft)
   }
 
+  fn value_also(draft: &Self::Draft) -> Vec<Place> {
+    T::value_also(draft)
+  }
+
   fn value_finish(draft: Self::Draft, name: &'static str, cx: &mut Cx) -> Option<Self> {
-    let place = T::value_state(&draft).at().cloned();
+    let (place, also) = (T::value_state(&draft), T::value_also(&draft));
     let value = T::value_finish(draft, name, cx)?;
-    let at = place.clone().unwrap_or_else(|| cx.here());
-    let (word, span) = (cx.span(&at, Part::Word), cx.span(&at, Part::Value));
-    Some(Self {
-      value,
-      word,
-      span,
-      place,
-    })
+    Some(Self::at(value, place.at().cloned(), also, cx))
   }
 
   fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx) {
     self.value.value_write(name, out, cx);
+  }
+}
+
+impl<G: Words> Words for Given<G> {
+  const RAW: Table = G::RAW;
+  const TABLE: Table = G::TABLE;
+  const INNER: () = G::INNER;
+  const REQUIRED: bool = G::REQUIRED;
+  type Draft = G::Draft;
+
+  fn words_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {
+    G::words_read(draft, word, cx);
+  }
+
+  fn words_state(draft: &Self::Draft, name: Option<&str>) -> State {
+    G::words_state(draft, name)
+  }
+
+  fn words_finish(draft: Self::Draft, cx: &mut Cx) -> Option<Self> {
+    let place = G::words_state(&draft, None).at().cloned();
+    let value = G::words_finish(draft, cx)?;
+    Some(Self::at(value, place, Vec::new(), cx))
+  }
+
+  fn words_write(&self, out: &mut Writer, cx: &mut Cx) {
+    self.value.words_write(out, cx);
   }
 }

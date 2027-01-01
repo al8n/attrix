@@ -329,6 +329,10 @@ pub fn value(of: &Container, short: &TokenStream, name: &TokenStream, joins: boo
         draft.state()
       }
 
+      fn value_also(draft: &<Self as #krate::Value>::Draft) -> #p::Vec<#krate::Place> {
+        draft.also()
+      }
+
       fn value_finish(
         draft: <Self as #krate::Value>::Draft,
         name: &'static str,
