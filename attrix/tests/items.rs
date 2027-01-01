@@ -205,6 +205,25 @@ fn a_flattened_group_names_the_places() {
   assert!(read("#[view(get(copy))] struct A;").is_ok());
 }
 
+/// It has no words, and says whose the words are.
+#[derive(Attrix)]
+#[attrix(name = view, on = syn::Field, elsewhere(Serde = "another macro"))]
+struct Plain {
+  #[attrix(item)]
+  ty: Type,
+}
+
+#[test]
+fn an_item_without_words_names_the_places() {
+  let read = |field| Plain::from_item(&field).map(|all| all.ty.to_token_stream().to_string());
+  let wrong = read(parse_quote!(#[view(tag)] a: u8)).map_err(texts);
+  assert_eq!(wrong, Err(vec!["`tag` is for another macro".to_owned()]));
+  assert_eq!(
+    read(parse_quote!(a: u8)).map_err(texts),
+    Ok("u8".to_owned())
+  );
+}
+
 #[test]
 fn shapes() {
   for (text, fault) in [
