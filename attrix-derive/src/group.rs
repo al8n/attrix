@@ -2,7 +2,7 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
-use syn::{GenericParam, TypeParamBound};
+use syn::{Fields, GenericParam, TypeParamBound};
 
 use crate::{
   input::Without,
@@ -49,6 +49,31 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
       #ways_in
       #check
     };
+  }
+}
+
+/// The struct that is written beside the author's, with `code` for it. Each parameter has to be used,
+/// and its fields may not use all, so that it has one more of the type `marker`.
+pub fn hidden_struct(
+  of: &Container,
+  fields: &Fields,
+  marker: &TokenStream,
+  code: &TokenStream,
+) -> TokenStream {
+  // With the defaults, which the check of the table leaves to the compiler.
+  let (ident, generics) = (&of.ident, &of.generics);
+  let (_, _, bounds) = generics.split_for_impl();
+  let fields = fields.iter().map(|field| {
+    let (ident, ty) = (&field.ident, &field.ty);
+    quote!(#ident: #ty)
+  });
+  quote! {
+    #[derive(::core::clone::Clone)]
+    pub struct #ident #generics #bounds {
+      #(#fields,)*
+      __attrix_of: ::core::marker::PhantomData<#marker>,
+    }
+    #code
   }
 }
 
@@ -134,7 +159,7 @@ fn words(of: &Container, body: &Body) -> TokenStream {
   let inner = inner.chain(rest().map(|(_, ty)| quote!(#ty::TABLES)));
 
   let more = of
-    .variant_of
+    .written_as
     .as_ref()
     .map(|_| quote!(__attrix_of: ::core::marker::PhantomData,));
 

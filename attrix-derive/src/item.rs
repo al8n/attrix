@@ -1,0 +1,388 @@
+//! The code that is written for a struct that an item is read into.
+
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
+use quote::{ToTokens, format_ident, quote, quote_spanned};
+use syn::{
+  DeriveInput, Field, Fields, FieldsNamed, GenericParam, Generics, Type, Visibility, WhereClause,
+  spanned::Spanned,
+};
+
+use crate::{
+  group,
+  input::{Map, Name},
+  model::{Body, Container, Words, collect, mixed},
+  own_self,
+};
+
+/// A field that is filled from the item.
+struct Part {
+  ident: Ident,
+  ty: Type,
+  of: What,
+  with: Option<Map>,
+}
+
+enum What {
+  /// What the type says.
+  Item,
+  /// The attributes of these names; of none, those that no other field names.
+  Carry(Vec<Name>),
+}
+
+enum One {
+  Part(Box<Part>),
+  Word(Ident, Box<Field>),
+}
+
+fn field(field: &Field, of: &Container) -> syn::Result<One> {
+  let ident = field.ident.clone().expect("the fields have names");
+  let words = Words::read(&field.attrs)?;
+  if let Some(word) = words.seen(&["main"]) {
+    let text = "`main` is for a group of words, and not for a struct that an item is read into";
+    return Err(syn::Error::new(word.span, text));
+  }
+  let Some((carry, with)) = words.part() else {
+    return Ok(One::Word(ident, Box::new(field.clone())));
+  };
+  let own = |name: &&Name| of.names.iter().any(|own| own.text == name.text);
+  if let Some(name) = carry.iter().flatten().find(own) {
+    let text = format!("`{}` is read into words, and is not handed on", name.text);
+    return Err(syn::Error::new(name.span, text));
+  }
+  Ok(One::Part(Box::new(Part {
+    ident,
+    ty: field.ty.clone(),
+    of: carry.map_or(What::Item, What::Carry),
+    with,
+  })))
+}
+
+pub fn expand(
+  of: &Container,
+  on: &Type,
+  input: &DeriveInput,
+  fields: &Fields,
+) -> syn::Result<TokenStream> {
+  let Fields::Named(named) = fields else {
+    let text = "`Attrix` is for a struct with named fields";
+    return Err(syn::Error::new(input.ident.span(), text));
+  };
+  let (mut parts, mut words) = (Vec::new(), Vec::new());
+  for one in collect(named.named.iter().map(|one| field(one, of)))? {
+    match one {
+      One::Part(part) => parts.push(*part),
+      One::Word(ident, field) => words.push((ident, *field)),
+    }
+  }
+  if let (Some((ident, _)), true) = (words.first(), of.names.is_empty()) {
+    let text = format!(
+      "`{ident}` is a word, and no attribute has it: give the struct a `name = ..`. \
+       A part of the item has `#[attrix(item)]`"
+    );
+    return Err(syn::Error::new(ident.span(), text));
+  }
+  let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
+  let (generics, args, bounds) = of.generics.split_for_impl();
+  let (group, beside) = match words.is_empty() {
+    true => (quote!(()), None),
+    false => {
+      let (ty, code) = beside(of, &words)?;
+      (ty, Some(code))
+    }
+  };
+
+  let take = |ty: &Type| quote_spanned!(mixed(ty.span())=> <#ty as #krate::Take<#on>>);
+  let locals: Vec<_> = (0..parts.len())
+    .map(|i| format_ident!("part_{i}", span = Span::mixed_site()))
+    .collect();
+  let named: Vec<_> = parts
+    .iter()
+    .flat_map(|part| match &part.of {
+      What::Carry(names) => &names[..],
+      What::Item => &[],
+    })
+    .chain(&of.names)
+    .map(|name| &name.text)
+    .collect();
+  let inner: Vec<_> = parts
+    .iter()
+    .filter(|part| matches!((&part.of, &part.with), (What::Item, None)))
+    .map(|part| take(&part.ty))
+    .collect();
+  let (at, cx) = (
+    Ident::new("at", Span::mixed_site()),
+    Ident::new("cx", Span::mixed_site()),
+  );
+  let read = parts.iter().map(|part| {
+    let ty = &part.ty;
+    let attrs = match &part.of {
+      What::Item => None,
+      What::Carry(names) if names.is_empty() => {
+        Some(quote!(#p::carry_rest(#at, &[#(#named),*], &[#(#inner::holds),*])))
+      }
+      What::Carry(names) => {
+        let names = names.iter().map(|name| &name.text);
+        Some(quote!(#p::carry(#at, &[#(#names),*])))
+      }
+    };
+    let from = match attrs {
+      Some(_) => quote!(#p::Vec<#krate::syn::Attribute>),
+      None => quote!(&#on),
+    };
+    match (&part.with, attrs) {
+      (Some(with), attrs) => {
+        let (f, given) = (&with.read, attrs.unwrap_or_else(|| quote!(#at.item())));
+        let f = own_self::in_tokens(f.clone(), &of.own_self);
+        quote_spanned! {Span::mixed_site()=> {
+          let read: fn(#from) -> #krate::syn::Result<#ty> = #f;
+          #cx.check(read(#given))
+        }}
+      }
+      (None, Some(attrs)) => quote_spanned! {mixed(ty.span())=> {
+        let attrs: #ty = #attrs;
+        ::core::option::Option::Some(attrs)
+      }},
+      (None, None) => {
+        let take = take(ty);
+        quote!(#take::take(#at, #cx))
+      }
+    }
+  });
+  let idents = parts.iter().map(|part| &part.ident);
+  let of_words = words.iter().map(|(ident, _)| ident);
+  let names: Vec<_> = of.names.iter().map(|name| &name.text).collect();
+  let name = names.first().map_or("", |name| name.as_str());
+  let context = match &of.context {
+    Some(Name { text, .. }) => quote!(::core::option::Option::Some(#text)),
+    None => quote!(::core::option::Option::None),
+  };
+  let shapes = of.shapes.as_ref().map(|shapes| {
+    let shapes = shapes.tokens(&p);
+    quote!(if !#p::shape(#at, &#shapes, #cx) { return ::core::option::Option::None; })
+  });
+  let ways_in = ways_in(of, on, name);
+  let itself = quote_spanned!(mixed(ident.span())=> #ident #args);
+  Ok(quote_spanned! {Span::mixed_site()=>
+    #[allow(unused_variables, unreachable_pub, single_use_lifetimes, clippy::needless_update)]
+    const _: () = {
+      #beside
+
+      #[automatically_derived]
+      impl #generics #p::Grouped for #itself #bounds {
+        type Group = #group;
+      }
+
+      #[automatically_derived]
+      impl #generics #krate::Take<#on> for #itself #bounds {
+        fn take(#at: &#krate::At<'_, #on>, #cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
+          let #at = &#at.named(#name);
+          let words = #p::words::<#group, #on, Self>(#at, &[#(#names),*], #context, #cx);
+          #shapes
+          let parts = #p::elements::<#group, #on, _>(#cx, |#cx| {
+            #(let #locals = #read;)*
+            ::core::option::Option::Some((#(#locals?,)*))
+          });
+          let (words, (#(#locals,)*)) = (words?, parts?);
+          ::core::option::Option::Some(Self { #(#idents: #locals,)* #(#of_words: words.#of_words,)* })
+        }
+
+        fn take_off(item: &mut #on) {
+          #p::take_off(item, &[#(#names),*]);
+          #(#inner::take_off(item);)*
+        }
+
+        fn levels(all: &mut #p::Levels) {
+          all.push((#p::table_at::<Self>(), <#on as #krate::Item>::WHAT));
+          #(#inner::levels(all);)*
+        }
+      }
+
+      #[automatically_derived]
+      impl #generics #itself #bounds {
+        #ways_in
+
+        /// Takes the attributes off that are read of the elements of the item, for an attribute
+        /// macro that gives the item back. Those of the item itself stay, since they may be for
+        /// another call of the macro.
+        #[allow(dead_code)]
+        pub fn take_off(item: &mut #on) {
+          #(#inner::take_off(item);)*
+        }
+      }
+    };
+  })
+}
+
+/// The functions that read an item.
+fn ways_in(of: &Container, on: &Type, name: &str) -> TokenStream {
+  let (krate, p, vis) = (&of.krate, of.hidden(), &of.vis);
+  // Words of a context need one that is given, by the struct or by a `Cx`.
+  let plain = (of.contexts.is_empty() || of.context.is_some()).then(|| {
+    quote! {
+      /// Reads the item, with its elements.
+      ///
+      /// # Errors
+      ///
+      /// All faults, as one error.
+      #[allow(dead_code)]
+      #vis fn from_item(item: &#on) -> #krate::syn::Result<Self> {
+        #p::from_item(item, #name)
+      }
+
+      /// The same for an attribute macro, whose arguments are the words of the item itself.
+      ///
+      /// # Errors
+      ///
+      /// All faults, as one error.
+      #[allow(dead_code)]
+      #vis fn from_args(args: #p::TokenStream, item: &#on) -> #krate::syn::Result<Self> {
+        #p::from_args(args, item, #name)
+      }
+    }
+  });
+  quote! {
+    #plain
+
+    /// Reads the item, with its elements, and puts all faults into `cx`.
+    #[allow(dead_code)]
+    #vis fn read_item(item: &#on, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
+      #p::read_item(item, #name, cx)
+    }
+
+    /// The same for an attribute macro, whose arguments are the words of the item itself.
+    #[allow(dead_code)]
+    #vis fn read_args(
+      args: #p::TokenStream,
+      item: &#on,
+      cx: &mut #krate::Cx,
+    ) -> ::core::option::Option<Self> {
+      #p::read_args(args, item, #name, cx)
+    }
+  }
+}
+
+/// The group of the words, with the parameters that these name: its type, and its code.
+fn beside(of: &Container, words: &[(Ident, Field)]) -> syn::Result<(TokenStream, TokenStream)> {
+  let all = words.iter().map(|(_, field)| field.to_token_stream());
+  let generics = named_in(all.collect(), &of.generics);
+  let group = of.beside(generics);
+  let fields = words.iter().map(|(_, field)| field.clone()).collect();
+  let fields = Fields::Named(FieldsNamed {
+    brace_token: Default::default(),
+    named: fields,
+  });
+  let body = Body::read(&group, &of.ident, &fields)?;
+  let code = group::expand(&group, &body);
+  let (ident, (_, args, _)) = (&group.ident, group.generics.split_for_impl());
+  let marker = group
+    .generics
+    .params
+    .iter()
+    .filter_map(|param| match param {
+      GenericParam::Lifetime(param) => {
+        let lifetime = &param.lifetime;
+        Some(quote!(&#lifetime ()))
+      }
+      GenericParam::Type(param) => {
+        let ty = &param.ident;
+        Some(quote!(::core::marker::PhantomData<#ty>))
+      }
+      GenericParam::Const(_) => None,
+    });
+  let marker = quote!(fn() -> (#(#marker,)*));
+  let code = group::hidden_struct(&group, &fields, &marker, &code);
+  Ok((quote!(#ident #args), code))
+}
+
+/// The parameters that the tokens name, and those that these need.
+fn named_in(tokens: TokenStream, generics: &Generics) -> Generics {
+  let name = |param: &GenericParam| match param {
+    GenericParam::Lifetime(param) => param.lifetime.to_string(),
+    GenericParam::Type(param) => param.ident.to_string(),
+    GenericParam::Const(param) => param.ident.to_string(),
+  };
+  let all: Vec<String> = generics.params.iter().map(name).collect();
+  let mut kept = vec![false; all.len()];
+  let mut more = vec![tokens];
+  let bounds = || {
+    let bounds = generics.where_clause.iter();
+    bounds.flat_map(|bounds| &bounds.predicates)
+  };
+  while let Some(tokens) = more.pop() {
+    let there = names(tokens);
+    for (i, param) in generics.params.iter().enumerate() {
+      if kept[i] || !there.contains(&all[i]) {
+        continue;
+      }
+      kept[i] = true;
+      more.push(param.to_token_stream());
+      let of_it = bounds().filter(|bound| names(bound.to_token_stream()).contains(&all[i]));
+      more.extend(of_it.map(ToTokens::to_token_stream));
+    }
+  }
+  let is_kept = |name: &String| {
+    all
+      .iter()
+      .zip(&kept)
+      .any(|(one, kept)| one == name && *kept)
+  };
+  let params = generics.params.iter().zip(&kept);
+  let params = params
+    .filter(|(_, kept)| **kept)
+    .map(|(param, _)| param.clone());
+  let bounds = bounds().filter(|bound| names(bound.to_token_stream()).iter().any(is_kept));
+  let bounds: syn::punctuated::Punctuated<_, _> = bounds.cloned().collect();
+  Generics {
+    params: params.collect(),
+    where_clause: (!bounds.is_empty()).then(|| WhereClause {
+      where_token: Default::default(),
+      predicates: bounds,
+    }),
+    ..Generics::default()
+  }
+}
+
+/// Every name and every lifetime in the tokens.
+fn names(tokens: TokenStream) -> Vec<String> {
+  let (mut all, mut is_lifetime) = (Vec::new(), false);
+  for token in tokens {
+    match &token {
+      TokenTree::Group(group) => all.extend(names(group.stream())),
+      TokenTree::Ident(ident) if is_lifetime => all.push(format!("'{ident}")),
+      TokenTree::Ident(ident) => all.push(ident.to_string()),
+      _ => {}
+    }
+    is_lifetime = matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '\'');
+  }
+  all
+}
+
+impl Container {
+  /// Of the group beside a struct that an item is read into.
+  fn beside(&self, generics: Generics) -> Self {
+    let name = self.names.first().map(|name| name.text.clone());
+    Self {
+      ident: Ident::new(
+        &format!("__AttrixWordsOf{}", self.ident),
+        mixed(self.ident.span()),
+      ),
+      written_as: Some(self.ident.to_string()),
+      vis: Visibility::Inherited,
+      generics,
+      own_self: self.own_self.clone(),
+      names: Vec::new(),
+      contexts: self.contexts.clone(),
+      elsewhere: self.elsewhere.clone(),
+      key: None,
+      rename_all: self.rename_all,
+      default: None,
+      alone: None,
+      eq: None,
+      library: self.library.clone().or(name),
+      krate: self.krate.clone(),
+      on: None,
+      context: None,
+      shapes: None,
+    }
+  }
+}

@@ -8,8 +8,10 @@ mod choice;
 mod fns;
 mod group;
 mod input;
+mod item;
 mod model;
 mod own_self;
+mod shapes;
 mod table;
 
 use syn::{DeriveInput, parse_macro_input};
@@ -130,6 +132,33 @@ use syn::{DeriveInput, parse_macro_input};
 /// takes `map`, `try_map` and `with`. `default` is for one without a value, which is then the one that
 /// nobody has to write. `skip` is for one that no word gives, which may hold anything. On the enum
 /// stand the words that a struct has, without `default`.
+///
+/// # A struct that an item is read into
+///
+/// With `on = DeriveInput` the struct is read from the whole item, and not from its attributes
+/// alone: its words, its parts, and what is in it. The documentation of `attrix::Item` shows one, and
+/// that of `attrix::Take` lists the parts of each item. Such a struct is no group: no word holds it,
+/// and it is not flattened. Its words are fields as everywhere, and a word of the type of a part is a
+/// word still.
+///
+/// On the struct, beside `name`, `contexts`, `elsewhere`, `rename_all`, `of` and `crate`:
+///
+/// | | |
+/// |---|---|
+/// | `on = DeriveInput` | the item: `DeriveInput`, `syn::Variant`, `syn::Field`, `syn::TypeParam`, `syn::PatType`, .. Writes `from_item` and `read_item`; for an attribute macro `from_args` and `read_args`, which take the arguments of the macro as the item's own words, and `take_off`, which takes the attributes that are read off the elements |
+/// | `context = on_field` | the context that its words are read in. Without it, it is that of the `Cx`, and `from_item` is not written if the struct has contexts |
+/// | `shapes(struct, enum)` | the items that the macro is for. Behind each may stand how the fields are written, `struct(named, unit)`: `named`, `tuple`, `newtype`, which is a tuple of one field, and `unit`; of an enum it is about each variant, and `not_empty` asks for one. For a variant it is `shapes(named, unit)` |
+/// | `shapes(.., subject = "`View`", note = "..")` | what the texts begin with, and what stands behind them |
+///
+/// On a field:
+///
+/// | | |
+/// |---|---|
+/// | `item` | a part of the item. The field's type says which one |
+/// | `item, with = f` | what `f` makes of the item, a `fn(&DeriveInput) -> syn::Result<Field>` |
+/// | `carry(cfg, doc)` | the attributes of these names, in their order, in a `Vec<Attribute>`. An attribute may go to several fields |
+/// | `carry` | those that no other field names, and that are neither read into words nor lines of a part of the type `Docs` |
+/// | `carry(doc), with = f` | what `f` makes of them, a `fn(Vec<Attribute>) -> syn::Result<Field>` |
 #[proc_macro_derive(Attrix, attributes(attrix))]
 pub fn attrix(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
   let input = parse_macro_input!(input as DeriveInput);
@@ -142,6 +171,15 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
   let input = own_self::named(input)?;
   let of = model::Container::read(&input)?;
   match &input.data {
+    syn::Data::Struct(data) if of.on.is_some() => {
+      let on = of.on.as_ref().expect("it is there");
+      item::expand(&of, on, &input, &data.fields)
+    }
+    syn::Data::Enum(_) if of.on.is_some() => Err(syn::Error::new(
+      input.ident.span(),
+      "an item is read into a struct. Where an enum has other words than a struct, write two of them, \
+       and choose by the item's data",
+    )),
     syn::Data::Struct(data) => Ok(group::expand(
       &of,
       &model::Body::read(&of, &input.ident, &data.fields)?,
