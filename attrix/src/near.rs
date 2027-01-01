@@ -1,12 +1,31 @@
 //! What is said of a word that is not there.
 
-use crate::{cx::Cx, fault::Kind, table::Table};
+use crate::{
+  cx::Cx,
+  fault::Kind,
+  table::{Entry, Table},
+};
 
 /// The most names that a text lists.
 const MAX_LIST: usize = 12;
 
+/// The entry of a word that can be written here, or why it cannot.
+pub(crate) fn entry(table: &Table, word: &str, cx: &Cx) -> Result<&'static Entry, Kind> {
+  let Some(entry) = table.entry(word, Some(cx.context())) else {
+    return Err(refusal(table, word, cx));
+  };
+  match entry.off() {
+    Some(feature) => Err(Kind::Feature {
+      word: word.to_owned(),
+      feature: feature.name.to_owned(),
+      of: feature.of.to_owned(),
+    }),
+    None => Ok(entry),
+  }
+}
+
 /// Why a name is no word of a table in the context that is read.
-pub(crate) fn refusal(table: &Table, word: &str, cx: &Cx) -> Kind {
+fn refusal(table: &Table, word: &str, cx: &Cx) -> Kind {
   let here = Some(cx.context());
   let owned = word.to_owned();
   if let Some(new) = table.now(word, here) {

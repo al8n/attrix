@@ -69,22 +69,10 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
   };
   let written = ident.unraw().to_string();
   cx.enter(place, &written, ident.span(), ident.span());
-  let Some(entry) = table.entry(&written, Some(cx.context())) else {
-    let kind = near::refusal(table, &written, cx);
-    return cx.fault(place, Part::Word, kind);
+  let entry = match near::entry(table, &written, cx) {
+    Ok(entry) => entry,
+    Err(kind) => return cx.fault(place, Part::Word, kind),
   };
-  if let Some(feature) = entry.off() {
-    let (feature, of) = (feature.name.to_owned(), feature.of.to_owned());
-    return cx.fault(
-      place,
-      Part::Word,
-      Kind::Feature {
-        word: written,
-        feature,
-        of,
-      },
-    );
-  }
   let (is_eq, is_paren) = (input.peek(Token![=]), input.peek(token::Paren));
   let form = match (is_eq, is_paren) {
     (true, _) => Forms::EQ,
