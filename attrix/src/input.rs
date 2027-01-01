@@ -38,22 +38,11 @@ pub(crate) fn read_attributes_of<G: Words>(
   attrs: &[Attribute],
   cx: &mut Cx,
 ) -> Option<G> {
-  let mut ours = Vec::new();
-  for attr in attrs {
-    let Some(name) = attr
-      .path()
-      .get_ident()
-      .map(|ident| ident.unraw().to_string())
-    else {
-      continue;
-    };
-    if names.contains(&name.as_str()) {
-      ours.push((name, attr));
-    }
-  }
-  let first = ours
-    .first()
-    .map_or(names.first().copied(), |(name, _)| Some(name));
+  let ours = attrs.iter();
+  let ours = ours.filter_map(|attr| Some((name_of(attr, names)?, attr)));
+  let ours: Vec<_> = ours.collect();
+  let first = ours.first().map(|(name, _)| *name);
+  let first = first.or(names.first().copied());
   read_top::<G>(first.unwrap_or_default(), root, cx, |draft, cx| {
     for (name, attr) in &ours {
       cx.rename_level(name);
@@ -72,6 +61,27 @@ pub(crate) fn read_attributes_of<G: Words>(
       }
     }
   })
+}
+
+/// Which of the names an attribute has. `a::b` is a name too, and `::a` is another one than `a`.
+fn name_of<'n>(attr: &Attribute, names: &[&'n str]) -> Option<&'n str> {
+  let path = attr.path();
+  let is_it = |name: &&&str| {
+    let mut name = name.split("::");
+    let mut there = path.segments.iter();
+    there.all(|one| name.next().is_some_and(|name| one.ident.unraw() == name))
+      && name.next().is_none()
+  };
+  names
+    .iter()
+    .find(is_it)
+    .copied()
+    .filter(|_| path.leading_colon.is_none())
+}
+
+/// Whether an attribute has one of the names. The reading, `carry` and `take_off` all ask this.
+pub fn is_one_of(attr: &Attribute, names: &[&str]) -> bool {
+  name_of(attr, names).is_some()
 }
 
 /// Reads tokens that stand between the parentheses of `name(..)`.

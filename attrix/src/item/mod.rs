@@ -16,7 +16,7 @@ pub use carry::{carry, carry_rest};
 pub use lists::{Body, Fields, Param, Params, Style};
 pub use parts::Docs;
 pub use shape::{Shapes, shape};
-pub use walk::{elements, from_args, from_item, is_one_of, read_args, read_item, take_off, words};
+pub use walk::{elements, from_args, from_item, has_args, read_args, read_item, take_off, words};
 
 /// Something that has attributes, and that a struct with `#[attrix(on = ..)]` is read from.
 ///

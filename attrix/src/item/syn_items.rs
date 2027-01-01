@@ -5,7 +5,7 @@ use syn::{
   Attribute, ConstParam, Data, DeriveInput, Expr, Field, FnArg, GenericParam, Generics, Ident,
   ImplItemFn, Index, ItemConst, ItemFn, ItemImpl, ItemMod, ItemStatic, ItemTrait, ItemType,
   Lifetime, LifetimeParam, Member, Pat, PatType, Signature, TraitItemFn, Type, TypeParam,
-  TypeParamBound, Variant, Visibility, ext::IdentExt, spanned::Spanned,
+  TypeParamBound, Variant, Visibility, spanned::Spanned,
 };
 
 use crate::{
@@ -278,11 +278,3 @@ macro_rules! functions {
 }
 
 functions!(ItemFn ImplItemFn TraitItemFn);
-
-/// Whether an attribute is called so. `a::b` is such a name too.
-pub(super) fn is_called(attr: &Attribute, name: &str) -> bool {
-  let mut names = name.split("::");
-  let mut there = attr.path().segments.iter();
-  there.all(|one| names.next().is_some_and(|name| one.ident.unraw() == name))
-    && names.next().is_none()
-}

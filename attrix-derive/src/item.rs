@@ -102,28 +102,28 @@ pub fn expand(
       What::Carry(names) => &names[..],
       What::Item => &[],
     })
-    .chain(&of.names)
     .map(|name| &name.text)
     .collect();
+  let names: Vec<_> = of.names.iter().map(|name| &name.text).collect();
   let inner: Vec<_> = parts
     .iter()
     .filter(|part| matches!((&part.of, &part.with), (What::Item, None)))
     .map(|part| take(&part.ty))
     .collect();
-  let (at, cx) = (
-    Ident::new("at", Span::mixed_site()),
-    Ident::new("cx", Span::mixed_site()),
-  );
+  let [at, cx, has_args] =
+    ["at", "cx", "has_args"].map(|name| Ident::new(name, Span::mixed_site()));
   let read = parts.iter().map(|part| {
     let ty = &part.ty;
     let attrs = match &part.of {
       What::Item => None,
-      What::Carry(names) if names.is_empty() => {
-        Some(quote!(#p::carry_rest(#at, &[#(#named),*], &[#(#inner::holds),*])))
-      }
-      What::Carry(names) => {
-        let names = names.iter().map(|name| &name.text);
-        Some(quote!(#p::carry(#at, &[#(#names),*])))
+      What::Carry(carried) if carried.is_empty() => Some(quote! {{
+        let named: &[&str] = &[#(#named),*];
+        let own: &[&str] = if #has_args { &[] } else { &[#(#names),*] };
+        #p::carry_rest(#at, &[named, own], &[#(#inner::holds),*])
+      }}),
+      What::Carry(carried) => {
+        let carried = carried.iter().map(|name| &name.text);
+        Some(quote!(#p::carry(#at, &[#(#carried),*])))
       }
     };
     let from = match attrs {
@@ -151,7 +151,6 @@ pub fn expand(
   });
   let idents = parts.iter().map(|part| &part.ident);
   let of_words = words.iter().map(|(ident, _)| ident);
-  let names: Vec<_> = of.names.iter().map(|name| &name.text).collect();
   let name = names.first().map_or("", |name| name.as_str());
   let context = match &of.context {
     Some(Name { text, .. }) => quote!(::core::option::Option::Some(#text)),
@@ -177,6 +176,7 @@ pub fn expand(
       impl #generics #krate::Take<#on> for #itself #bounds {
         fn take(#at: &#krate::At<'_, #on>, #cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
           let #at = &#at.named(#name);
+          let #has_args = #p::has_args(#cx);
           let words = #p::words::<#group, #on, Self>(#at, &[#(#names),*], #context, #cx);
           #shapes
           let parts = #p::elements::<#group, #on, _>(#cx, |#cx| {

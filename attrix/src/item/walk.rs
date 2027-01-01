@@ -1,13 +1,12 @@
 //! The ways into an item, and what the written code calls for each.
 
 use proc_macro2::TokenStream;
-use syn::Attribute;
 
 use crate::{
   cx::Cx,
   group::table_of,
-  input::{read_args_of, read_attributes_of},
-  item::{At, Item, Take, syn_items::is_called},
+  input::{is_one_of, read_args_of, read_attributes_of},
+  item::{At, Item, Take},
   place::Place,
   read::Words,
 };
@@ -86,7 +85,8 @@ pub fn take_off<I: Item>(item: &mut I, names: &[&str]) {
   item.attrs_mut().retain(|attr| !is_one_of(attr, names));
 }
 
-/// Whether an attribute has one of the names.
-pub fn is_one_of(attr: &Attribute, names: &[&str]) -> bool {
-  names.iter().any(|name| is_called(attr, name))
+/// Whether the words of the item that is read next are the arguments of a macro. Its attributes are
+/// then left to another call.
+pub fn has_args(cx: &Cx) -> bool {
+  cx.args.is_some()
 }

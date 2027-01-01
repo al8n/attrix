@@ -130,3 +130,44 @@ fn the_attributes_of_the_item_stay() {
   };
   assert_eq!(item, right);
 }
+
+#[derive(Attrix)]
+#[attrix(name = view, on = DeriveInput)]
+struct Args {
+  #[attrix(item)]
+  common: Common,
+  #[attrix(carry)]
+  others: Vec<Attribute>,
+  skip: Flag,
+}
+
+fn others(args: &Args) -> Vec<String> {
+  let all = args.others.iter();
+  all.map(|one| one.to_token_stream().to_string()).collect()
+}
+
+#[test]
+fn an_attribute_that_was_not_read_is_handed_on() {
+  let mut item: DeriveInput = parse_quote! {
+    #[view(skip)]
+    #[::view(skip)]
+    #[common(skip)]
+    struct S {
+      #[common(hide)]
+      #[::common(hide)]
+      a: u8,
+    }
+  };
+  let args = Args::from_args(Default::default(), &item);
+  let args = args.unwrap_or_else(|error| panic!("{error}"));
+  assert!(!args.skip.0 && args.common.skip.0);
+  assert_eq!(others(&args), ["# [view (skip)]", "# [:: view (skip)]"]);
+
+  let args = Args::from_item(&item).unwrap_or_else(|error| panic!("{error}"));
+  assert!(args.skip.0);
+  assert_eq!(others(&args), ["# [:: view (skip)]"]);
+
+  Args::take_off(&mut item);
+  let there = item.to_token_stream().to_string();
+  assert!(!there.contains("# [common (hide)]") && there.contains("# [:: common (hide)]"));
+}
