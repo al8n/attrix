@@ -9,6 +9,8 @@ use syn::{
   token,
 };
 
+use crate::alike::nearest;
+
 /// The name of a word or of a context, with or without quotes.
 #[derive(Clone)]
 pub struct Name {
@@ -104,8 +106,13 @@ pub fn once<T>(slot: &mut Option<T>, word: &Name, value: T) -> syn::Result<()> {
   Ok(())
 }
 
+/// `takes` lists the words that there are, each between two backticks.
 pub fn unknown(word: &Name, takes: &str) -> syn::Error {
-  let text = format!("unknown word `{}`; it takes {takes}", word.text);
+  let names = takes.split('`').skip(1).step_by(2);
+  let text = match nearest(&word.text, names) {
+    Some(near) => format!("unknown word `{}`, did you mean `{near}`?", word.text),
+    None => format!("unknown word `{}`; it takes {takes}", word.text),
+  };
   syn::Error::new(word.span, text)
 }
 

@@ -11,6 +11,7 @@ use syn::{
 use crate::{
   cx::Cx,
   fault::{Kind, Part},
+  group::table_of,
   place::Place,
   read::Words,
   reader,
@@ -74,7 +75,7 @@ pub fn read_group<G: Words>(name: &str, at: Span, tokens: TokenStream, cx: &mut 
 }
 
 fn read_words<G: Words>(input: ParseStream<'_>, draft: &mut G::Draft, cx: &mut Cx) {
-  reader::words(&G::TABLE, input, cx, &mut |word, cx| {
+  reader::words(table_of::<G>(), input, cx, &mut |word, cx| {
     G::words_read(draft, word, cx)
   });
 }

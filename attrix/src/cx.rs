@@ -29,6 +29,8 @@ struct Level {
   /// Of a word that stands several times and is read as one: the places of the others.
   also: Vec<Place>,
   next: u32,
+  /// The words that it may have, if it is one of words.
+  table: Option<&'static Table>,
   /// The groups of this level that are being read, the outermost first.
   views: Vec<&'static Group>,
   /// The word that makes an optional group be there.
@@ -299,6 +301,7 @@ impl Cx {
       place,
       also: Vec::new(),
       next: 0,
+      table: None,
       views: Vec::new(),
       because: None,
     });
@@ -334,6 +337,19 @@ impl Cx {
       .levels
       .last_mut()
       .expect("a level is open while a group is read")
+  }
+
+  /// The words that the level may have.
+  pub(crate) fn takes(&mut self, table: &'static Table) {
+    self.level_mut().table = Some(table);
+  }
+
+  /// The words of the level around this one, and the word between the two.
+  pub(crate) fn above(&self) -> Option<(&'static Table, &str)> {
+    let [.., above, here] = &self.levels[..] else {
+      return None;
+    };
+    Some((above.table?, &here.word))
   }
 
   /// The place of the level.

@@ -272,6 +272,7 @@ pub fn value(of: &Container, short: &TokenStream, name: &TokenStream, joins: boo
     impl #generics #krate::Value for #ident #args #bounds {
       const FORMS: #p::Forms = #p::Forms::of_group(<Self as #krate::Words>::REQUIRED, #short);
       const MAIN: ::core::option::Option<&'static str> = #name;
+      const INSIDE: ::core::option::Option<#p::OtherTable> = ::core::option::Option::Some(#p::table_of::<Self>);
       const JOINS: bool = #joins;
       const TABLES: () = { let _ = &<Self as #krate::Words>::TABLE; };
       type Draft = #p::Nested<<Self as #krate::Words>::Draft>;

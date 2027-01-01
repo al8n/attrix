@@ -6,7 +6,7 @@ use crate::{
   cx::Cx,
   place::State,
   read::{Value, Word, Words},
-  table::{Forms, Table},
+  table::{Forms, OtherTable, Table},
   write::{self, Writer},
 };
 
@@ -17,6 +17,7 @@ impl<T: Value> Value for Option<T> {
   const REPEATS: bool = T::REPEATS;
   const LISTED: bool = T::LISTED;
   const JOINS: bool = T::JOINS;
+  const INSIDE: Option<OtherTable> = T::INSIDE;
   const MAIN: Option<&'static str> = T::MAIN;
   const TABLES: () = T::TABLES;
   type Draft = T::Draft;

@@ -7,7 +7,7 @@ use crate::{
   fault::Part,
   place::{Place, State},
   read::{Value, Word},
-  table::Forms,
+  table::{Forms, OtherTable},
   write::Writer,
 };
 
@@ -43,6 +43,7 @@ impl<T: Value> Value for Given<T> {
   const REPEATS: bool = T::REPEATS;
   const LISTED: bool = T::LISTED;
   const JOINS: bool = T::JOINS;
+  const INSIDE: Option<OtherTable> = T::INSIDE;
   const MAIN: Option<&'static str> = T::MAIN;
   const TABLES: () = T::TABLES;
   type Draft = T::Draft;

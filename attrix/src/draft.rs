@@ -4,6 +4,7 @@ use crate::{
   choice,
   cx::Cx,
   fault::{Kind, Part},
+  group::table_of,
   near,
   place::{Place, State},
   read::{Form, Word, Words},
@@ -111,7 +112,7 @@ impl<D: Default + Clone> Nested<D> {
     let draft = &mut self.draft;
     match (word.form, main) {
       (Form::Paren(input), _) => {
-        reader::words(&G::TABLE, input, cx, &mut |word, cx| {
+        reader::words(table_of::<G>(), input, cx, &mut |word, cx| {
           G::words_read(draft, word, cx)
         });
       }

@@ -6,7 +6,7 @@ use crate::{
   place::State,
   read::{Form, Value, Word, Words},
   reader,
-  table::Forms,
+  table::{Forms, OtherTable},
   write::{self, Writer},
 };
 
@@ -66,6 +66,7 @@ impl<G: Words + Value> Value for Each<G> {
   const REPEATS: bool = true;
   const TABLES: () = G::TABLES;
   const JOINS: bool = G::JOINS;
+  const INSIDE: Option<OtherTable> = G::INSIDE;
   type Draft = Entries<<G as Value>::Draft>;
 
   fn value_read(draft: &mut Self::Draft, word: Word<'_>, cx: &mut Cx) {

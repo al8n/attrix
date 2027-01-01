@@ -7,7 +7,7 @@ use crate::{
   fault::{Kind, Part},
   place::{Place, State},
   reader,
-  table::{Forms, Table},
+  table::{Forms, OtherTable, Table},
   write::Writer,
 };
 
@@ -141,6 +141,9 @@ pub trait Value: Sized + Clone {
   /// Of a struct: the word that `= value` sets.
   #[doc(hidden)]
   const MAIN: Option<&'static str> = None;
+  /// The words of its parentheses, if it holds a group.
+  #[doc(hidden)]
+  const INSIDE: Option<OtherTable> = None;
   /// It holds words, so that several of it can be joined.
   #[doc(hidden)]
   const JOINS: bool = false;

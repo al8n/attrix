@@ -63,6 +63,8 @@ pub struct Entry {
   pub no_alone: bool,
   /// `word()` is refused.
   pub no_empty: bool,
+  /// The words of its parentheses, if it holds a group.
+  pub inside: Option<OtherTable>,
   /// Several of it are read as one.
   pub joins: bool,
   /// The same value, or the same key, may stand there twice.
@@ -84,6 +86,7 @@ impl Entry {
       no_eq: false,
       no_alone: false,
       no_empty: false,
+      inside: V::INSIDE,
       joins: false,
       same: false,
       only: &[],

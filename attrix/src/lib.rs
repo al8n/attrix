@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod alike;
 mod check;
 #[allow(missing_docs)]
 mod choice;
@@ -26,6 +27,7 @@ mod write;
 #[cfg(doctest)]
 mod doctests;
 
+pub use alike::nearest;
 pub use attrix_derive::Attrix;
 pub use cx::Cx;
 pub use fault::{Fault, Kind, Part};

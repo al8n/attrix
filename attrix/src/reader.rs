@@ -22,7 +22,8 @@ use crate::{
 pub(crate) type Take<'t> = &'t mut dyn FnMut(Word<'_>, &mut Cx);
 
 /// Reads the words of one level.
-pub(crate) fn words(table: &Table, input: ParseStream<'_>, cx: &mut Cx, take: Take<'_>) {
+pub(crate) fn words(table: &'static Table, input: ParseStream<'_>, cx: &mut Cx, take: Take<'_>) {
+  cx.takes(table);
   entries(input, cx, &mut |input, place, cx| {
     entry(table, input, place, cx, take)
   });

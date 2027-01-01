@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod alike;
+mod case;
 mod choice;
 mod group;
 mod input;

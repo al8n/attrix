@@ -407,7 +407,7 @@ fn check_fixed<G: Words>(group: &'static Group, value: &G, items: Vec<Item>, cx:
     cx.open("", here);
     let mut draft = G::Draft::default();
     let parser = |input: ParseStream<'_>| {
-      reader::words(&G::TABLE, input, cx, &mut |word, cx| {
+      reader::words(table_of::<G>(), input, cx, &mut |word, cx| {
         G::words_read(&mut draft, word, cx)
       });
       Ok(())
