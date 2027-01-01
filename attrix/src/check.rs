@@ -138,10 +138,9 @@ impl All {
     let mut i = 0;
     while i < self.len {
       let word = &self.names[i];
-      if word.now.is_none() && eq(word.name, name) {
-        if word.only.is_empty() || is_in(context, word.only) {
-          return true;
-        }
+      let here = word.only.is_empty() || is_in(context, word.only);
+      if here && word.now.is_none() && eq(word.name, name) {
+        return true;
       }
       i += 1;
     }
