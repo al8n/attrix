@@ -1,0 +1,91 @@
+name: CI
+
+# What a merge waits for. Every job here runs on Linux; the other two systems are in `systems.yml`,
+# so that a runner that is long in coming does not hold this run's conclusion back.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['LICENSE-*', '**.txt']
+  pull_request:
+    paths-ignore: ['LICENSE-*', '**.txt']
+  workflow_dispatch:
+  # Shows a new nightly, a new lint or a yanked dependency between merges.
+  schedule: [cron: "0 1 */7 * *"]
+
+concurrency:
+  # On `main` every commit gets its own verdict; elsewhere a newer push replaces the run.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -Dwarnings -C debuginfo=0
+  RUST_BACKTRACE: 1
+
+jobs:
+  rustfmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test --workspace
+      # The profile without `debug_assertions` and overflow checks.
+      - run: cargo test --workspace --release
+
+  msrv:
+    name: msrv
+    runs-on: ubuntu-latest
+    env:
+      # So that the resolver picks releases that the floor can build.
+      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the Rust that Cargo.toml declares
+        run: |
+          version=$(sed -nE 's/^rust-version *= *"([0-9.]+)"$/\1/p' Cargo.toml)
+          [ -n "$version" ] || { echo "::error::no rust-version in Cargo.toml"; exit 1; }
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          echo "MSRV=$version" >> "$GITHUB_ENV"
+      # The check of a table runs in the compiler, so the floor runs the tests as well.
+      - run: cargo "+$MSRV" test --workspace
+
+  doc:
+    name: doc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup toolchain install nightly --profile minimal --no-self-update
+      - run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # As docs.rs builds it.
+      - run: cargo +nightly doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: --cfg docsrs -D warnings

@@ -1,0 +1,18 @@
+[package]
+name = "attrix-derive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/attrix-derive"
+description = "The `#[derive(Attrix)]` proc-macro entry point; use it through the `attrix` crate."
+readme = "README.md"
+keywords = ["attribute", "derive", "parser", "proc-macro", "syn"]
+categories = ["development-tools::procedural-macro-helpers"]
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
