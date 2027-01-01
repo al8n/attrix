@@ -1,0 +1,256 @@
+//! The table of a group of words, and the lookup of a word in it.
+
+use crate::read::{Value, Words};
+
+/// The forms that a word may have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Forms(u8);
+
+impl Forms {
+  /// `word`
+  pub const ALONE: Self = Self(1);
+  /// `word = ..`
+  pub const EQ: Self = Self(2);
+  /// `word(..)`
+  pub const PAREN: Self = Self(4);
+
+  /// Both sets.
+  pub const fn or(self, other: Self) -> Self {
+    Self(self.0 | other.0)
+  }
+
+  /// Whether all forms of `other` are in this set.
+  pub const fn has(self, other: Self) -> bool {
+    self.0 & other.0 == other.0
+  }
+
+  /// The forms of a group that is the value of a word. `short` is its main word's forms, if every
+  /// other word of the group may be left out.
+  pub const fn of_group(required: bool, short: Option<Self>) -> Self {
+    let mut forms = Self::PAREN;
+    if !required {
+      forms = forms.or(Self::ALONE);
+    }
+    match short {
+      Some(main) if main.has(Self::EQ) => forms.or(Self::EQ),
+      _ => forms,
+    }
+  }
+}
+
+/// The feature that a word needs.
+#[derive(Clone, Copy, Debug)]
+pub struct Feature {
+  pub name: &'static str,
+  /// The library that has the feature.
+  pub of: &'static str,
+  pub on: bool,
+}
+
+/// A word.
+#[derive(Clone, Copy, Debug)]
+pub struct Entry {
+  pub name: &'static str,
+  pub forms: Forms,
+  pub required: bool,
+  /// Names of earlier versions.
+  pub was: &'static [&'static str],
+  pub feature: Option<Feature>,
+  /// The contexts that have the word. Empty: all of them.
+  pub only: &'static [&'static str],
+  pub doc: &'static str,
+}
+
+impl Entry {
+  /// A word that holds a `V`.
+  pub const fn of<V: Value>(name: &'static str) -> Self {
+    Self {
+      name,
+      forms: V::FORMS,
+      required: V::REQUIRED,
+      was: &[],
+      feature: None,
+      only: &[],
+      doc: "",
+    }
+  }
+
+  /// Whether the word is there in a context. `None` asks for any.
+  pub(crate) fn is_in(&self, context: Option<&str>) -> bool {
+    self.only.is_empty() || context.is_none_or(|context| self.only.contains(&context))
+  }
+
+  /// The feature that the word needs and that is off.
+  pub(crate) fn off(&self) -> Option<Feature> {
+    self.feature.filter(|feature| !feature.on)
+  }
+}
+
+/// The words of another table, which stand beside a table's own.
+#[derive(Clone, Copy, Debug)]
+pub struct Group {
+  pub name: &'static str,
+  pub table: &'static Table,
+  /// Words, and earlier names, that the user does not have.
+  pub hide: &'static [&'static str],
+  /// The group's own name, and the one that the user writes.
+  pub rename: &'static [(&'static str, &'static str)],
+  /// Words that the user does not have, and the values they get. The value is what stands after
+  /// `=`; it is empty for the word alone.
+  pub fix: &'static [(&'static str, &'static str)],
+}
+
+impl Group {
+  pub const fn of<G: Words>(name: &'static str) -> Self {
+    Self {
+      name,
+      table: &G::TABLE,
+      hide: &[],
+      rename: &[],
+      fix: &[],
+    }
+  }
+
+  /// The group's own name for what the user writes.
+  pub(crate) fn inner<'a>(&self, name: &'a str) -> Option<&'a str> {
+    if let Some((own, _)) = self.rename.iter().find(|(_, new)| *new == name) {
+      return Some(own);
+    }
+    let renamed = self.rename.iter().any(|(own, _)| *own == name);
+    (!renamed && self.shows(name)).then_some(name)
+  }
+
+  /// What the user writes for the group's own name.
+  pub(crate) fn outer(&self, name: &'static str) -> &'static str {
+    let new = self.rename.iter().find(|(own, _)| *own == name);
+    new.map_or(name, |(_, new)| new)
+  }
+
+  /// Whether the user has the word with this own name.
+  pub(crate) fn shows(&self, own: &str) -> bool {
+    !self.hide.contains(&own) && self.fixed(own).is_none()
+  }
+
+  /// The value that the group's own word gets.
+  pub(crate) fn fixed(&self, own: &str) -> Option<&'static str> {
+    let fix = self.fix.iter().find(|(name, _)| *name == own);
+    fix.map(|(_, value)| *value)
+  }
+}
+
+/// How the word of a rule stands to the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+  /// It needs each of them.
+  Needs,
+  /// It needs each of them, and not as `word = false`.
+  NeedsOn,
+  /// It stands beside none of them.
+  NotWith,
+}
+
+/// A rule between words of one table.
+#[derive(Clone, Copy, Debug)]
+pub struct Rule {
+  pub word: &'static str,
+  pub link: Link,
+  pub others: &'static [&'static str],
+}
+
+/// Gives the table of another group. A function, since two groups may name each other, and two
+/// constants may not.
+pub type OtherTable = fn() -> &'static Table;
+
+/// The words that may stand together at one level.
+///
+/// It holds no word of what stands in the parentheses of a word: that belongs to the word's type,
+/// which so may hold itself.
+#[derive(Clone, Copy, Debug)]
+pub struct Table {
+  /// The name of the type.
+  pub of: &'static str,
+  pub own: &'static [Entry],
+  pub groups: &'static [Group],
+  pub rules: &'static [Rule],
+  /// The word that tells two entries of an `Each` apart.
+  pub key: Option<&'static str>,
+  /// Of a top group: the contexts it is read in, and how a text calls each. Empty: one, without a
+  /// name.
+  pub contexts: &'static [(&'static str, &'static str)],
+  /// Groups that are read at other places, and how a text calls the place.
+  pub elsewhere: &'static [(OtherTable, &'static str)],
+}
+
+/// Where a word of a table belongs.
+pub enum Step<'a> {
+  Own(usize),
+  /// The group, and its own name for the word.
+  Group(usize, &'a str),
+}
+
+impl Table {
+  /// No words: `Table { of: "..", own: &[..], ..Table::EMPTY }`.
+  pub const EMPTY: Self = Self {
+    of: "()",
+    own: &[],
+    groups: &[],
+    rules: &[],
+    key: None,
+    contexts: &[],
+    elsewhere: &[],
+  };
+
+  /// Finds whose the word is. A context of `None` stands for any.
+  pub fn step<'a>(&self, name: &'a str, context: Option<&str>) -> Option<Step<'a>> {
+    let own = |own: &Entry| own.name == name && own.is_in(context);
+    if let Some(own) = self.own.iter().position(own) {
+      return Some(Step::Own(own));
+    }
+    self.groups.iter().enumerate().find_map(|(i, group)| {
+      let name = group.inner(name)?;
+      let there = group.table.entry(name, context).is_some();
+      there.then_some(Step::Group(i, name))
+    })
+  }
+
+  /// The entry of a word, by the name that the user writes.
+  pub(crate) fn entry(&self, name: &str, context: Option<&str>) -> Option<&'static Entry> {
+    match self.step(name, context)? {
+      Step::Own(own) => Some(&self.own[own]),
+      Step::Group(group, name) => self.groups[group].table.entry(name, context),
+    }
+  }
+
+  /// Every word that a user may write, in order.
+  pub(crate) fn words(&self, context: Option<&str>) -> Vec<(&'static str, &'static Entry)> {
+    let own = self.own.iter().filter(|own| own.is_in(context));
+    let mut all: Vec<_> = own.map(|own| (own.name, own)).collect();
+    for group in self.groups {
+      let words = group.table.words(context).into_iter();
+      let shown = words.filter(|(name, _)| group.shows(name));
+      all.extend(shown.map(|(name, entry)| (group.outer(name), entry)));
+    }
+    all
+  }
+
+  /// What the user writes now for a name of an earlier version.
+  pub(crate) fn now(&self, old: &str, context: Option<&str>) -> Option<&'static str> {
+    let own = |own: &&Entry| own.was.contains(&old) && own.is_in(context);
+    if let Some(own) = self.own.iter().find(own) {
+      return Some(own.name);
+    }
+    self.groups.iter().find_map(|group| {
+      let now = group.table.now(old, context)?;
+      (group.shows(now) && !group.hide.contains(&old)).then(|| group.outer(now))
+    })
+  }
+
+  /// The words of every context as a table for a README.
+  pub fn markdown(&self) -> String {
+    let mut text = String::from("| Word | |\n|---|---|\n");
+    for (name, entry) in self.words(None) {
+      text += &format!("| `{name}` | {} |\n", entry.doc);
+    }
+    text
+  }
+}

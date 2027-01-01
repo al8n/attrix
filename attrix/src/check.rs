@@ -1,0 +1,563 @@
+//! The check of a table, in a constant: what it refuses does not compile.
+
+use crate::table::{Entry, Feature, Group, Link, Table};
+
+/// The most words that a table may have, those of its groups and all earlier names included.
+const MAX_WORDS: usize = 256;
+/// The most pairs of words that the rules of a table may name, those of its groups included.
+const MAX_PAIRS: usize = 128;
+
+const fn eq(a: &str, b: &str) -> bool {
+  let (a, b) = (a.as_bytes(), b.as_bytes());
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+const fn is_in(name: &str, list: &[&str]) -> bool {
+  let mut i = 0;
+  while i < list.len() {
+    if eq(name, list[i]) {
+      return true;
+    }
+    i += 1;
+  }
+  false
+}
+
+/// The second of the pair that begins with `name`.
+const fn second(name: &str, list: &[(&'static str, &'static str)]) -> Option<&'static str> {
+  let mut i = 0;
+  while i < list.len() {
+    if eq(name, list[i].0) {
+      return Some(list[i].1);
+    }
+    i += 1;
+  }
+  None
+}
+
+/// Whether there is a context that has both words.
+const fn meet(a: &[&str], b: &[&str]) -> bool {
+  let mut i = 0;
+  while i < a.len() {
+    if is_in(a[i], b) {
+      return true;
+    }
+    i += 1;
+  }
+  a.is_empty() || b.is_empty()
+}
+
+/// A name that a user may write.
+#[derive(Clone, Copy)]
+struct Name {
+  name: &'static str,
+  /// The group it comes from. `None`: the table itself.
+  from: Option<&'static Group>,
+  required: bool,
+  only: &'static [&'static str],
+  /// Of an earlier name: the one it has now.
+  now: Option<&'static str>,
+}
+
+/// One side of a rule: a name, and the value that a layer gives it.
+#[derive(Clone, Copy)]
+struct Side {
+  name: &'static str,
+  fixed: Option<&'static str>,
+}
+
+/// Two words of a rule.
+#[derive(Clone, Copy)]
+struct Pair {
+  word: Side,
+  link: Link,
+  other: Side,
+}
+
+/// All that a table has with its groups.
+struct All {
+  names: [Name; MAX_WORDS],
+  len: usize,
+  pairs: [Pair; MAX_PAIRS],
+  pairs_len: usize,
+}
+
+impl All {
+  const fn new() -> Self {
+    const SIDE: Side = Side {
+      name: "",
+      fixed: None,
+    };
+    let name = Name {
+      name: "",
+      from: None,
+      required: false,
+      only: &[],
+      now: None,
+    };
+    let pair = Pair {
+      word: SIDE,
+      link: Link::Needs,
+      other: SIDE,
+    };
+    Self {
+      names: [name; MAX_WORDS],
+      len: 0,
+      pairs: [pair; MAX_PAIRS],
+      pairs_len: 0,
+    }
+  }
+
+  /// Whether there is a word of this name, not counting earlier names.
+  const fn word(&self, name: &str) -> bool {
+    let mut i = 0;
+    while i < self.len {
+      if self.names[i].now.is_none() && eq(self.names[i].name, name) {
+        return true;
+      }
+      i += 1;
+    }
+    false
+  }
+
+  const fn earlier(&self, name: &str) -> bool {
+    let mut i = 0;
+    while i < self.len {
+      if self.names[i].now.is_some() && eq(self.names[i].name, name) {
+        return true;
+      }
+      i += 1;
+    }
+    false
+  }
+
+  #[track_caller]
+  const fn add(&mut self, table: &Table, new: Name) {
+    let mut i = 0;
+    while i < self.len {
+      let old = &self.names[i];
+      if eq(old.name, new.name) && meet(old.only, new.only) {
+        clash(table, old, &new);
+      }
+      i += 1;
+    }
+    if self.len == MAX_WORDS {
+      Text::new()
+        .tick(table.of)
+        .push(" has more words than a table may have")
+        .panic();
+    }
+    self.names[self.len] = new;
+    self.len += 1;
+  }
+
+  #[track_caller]
+  const fn pair(&mut self, table: &Table, pair: Pair) {
+    if self.pairs_len == MAX_PAIRS {
+      Text::new()
+        .tick(table.of)
+        .push(" has more rules than a table may have")
+        .panic();
+    }
+    self.pairs[self.pairs_len] = pair;
+    self.pairs_len += 1;
+  }
+}
+
+/// A text that is put together in a constant.
+struct Text {
+  bytes: [u8; 512],
+  len: usize,
+}
+
+impl Text {
+  const fn new() -> Self {
+    Self {
+      bytes: [0; 512],
+      len: 0,
+    }
+  }
+
+  const fn push(mut self, text: &str) -> Self {
+    let text = text.as_bytes();
+    // A text that does not fit is cut before it, so that no character is cut in two.
+    if self.len + text.len() <= self.bytes.len() {
+      let mut i = 0;
+      while i < text.len() {
+        self.bytes[self.len] = text[i];
+        self.len += 1;
+        i += 1;
+      }
+    }
+    self
+  }
+
+  const fn tick(self, name: &str) -> Self {
+    self.push("`").push(name).push("`")
+  }
+
+  const fn group(self, group: &Group) -> Self {
+    self
+      .tick(group.name)
+      .push(" (")
+      .tick(group.table.of)
+      .push(")")
+  }
+
+  #[track_caller]
+  const fn panic(&self) -> ! {
+    let (text, _) = self.bytes.split_at(self.len);
+    match core::str::from_utf8(text) {
+      Ok(text) => panic!("{}", text),
+      Err(_) => panic!("attrix: a table is wrong"),
+    }
+  }
+}
+
+#[track_caller]
+const fn clash(table: &Table, old: &Name, new: &Name) -> ! {
+  let mut text = Text::new()
+    .tick(table.of)
+    .push(" has the word ")
+    .tick(new.name)
+    .push(" twice");
+  match (old.from, new.from) {
+    (None, None) => {}
+    (Some(old), Some(new)) if eq(old.name, new.name) => {
+      text = text.push(", both from its group ").group(new);
+    }
+    (old, new) => {
+      text = text.push(": from ");
+      text = match old {
+        Some(old) => text.push("its group ").group(old),
+        None => text.push("itself"),
+      };
+      text = text.push(" and from ");
+      text = match new {
+        Some(new) => text.push("its group ").group(new),
+        None => text.push("itself"),
+      };
+      text = text.push("; use `hide` or `rename` on one of them");
+    }
+  }
+  if let Some(now) = old.now {
+    text = text.push("; the first is an earlier name of ").tick(now);
+  }
+  if let Some(now) = new.now {
+    text = text.push("; the second is an earlier name of ").tick(now);
+  }
+  text.panic()
+}
+
+#[track_caller]
+const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
+  if own.required && (own.feature.is_some() || !own.only.is_empty()) {
+    // Nobody could write it where it is not there, and there is no value without it.
+    let why = match own.feature {
+      Some(Feature { .. }) => ", which needs a feature",
+      None => ", which not every context has",
+    };
+    let text = Text::new()
+      .tick(table.of)
+      .push(" requires the word ")
+      .tick(own.name)
+      .push(why);
+    text.push("; use `Option` or give it a default").panic();
+  }
+  let (required, only) = (own.required, own.only);
+  all.add(
+    table,
+    Name {
+      name: own.name,
+      from: None,
+      required,
+      only,
+      now: None,
+    },
+  );
+  let mut i = 0;
+  while i < own.was.len() {
+    let now = Some(own.name);
+    all.add(
+      table,
+      Name {
+        name: own.was[i],
+        from: None,
+        required: false,
+        only,
+        now,
+      },
+    );
+    i += 1;
+  }
+}
+
+/// Each name in `hide`, `rename` and `fix` is a word of the group, and is there once.
+#[track_caller]
+const fn check_lists(table: &Table, group: &Group, inner: &All) {
+  let (hide, rename, fix) = (group.hide, group.rename, group.fix);
+  let all = hide.len() + rename.len() + fix.len();
+  let mut i = 0;
+  while i < all {
+    let (what, name) = nth(group, i);
+    if !inner.word(name) && !(i < hide.len() && inner.earlier(name)) {
+      let text = Text::new()
+        .tick(table.of)
+        .push(": ")
+        .tick(what)
+        .push(" names the word ")
+        .tick(name);
+      text
+        .push(", which the group ")
+        .group(group)
+        .push(" does not have")
+        .panic();
+    }
+    let mut j = 0;
+    while j < i {
+      if eq(nth(group, j).1, name) {
+        let text = Text::new()
+          .tick(table.of)
+          .push(" names the word ")
+          .tick(name);
+        text
+          .push(" of its group ")
+          .group(group)
+          .push(" twice in `hide`, `rename` and `fix`")
+          .panic();
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
+const fn nth(group: &Group, i: usize) -> (&'static str, &'static str) {
+  let (hide, rename) = (group.hide.len(), group.rename.len());
+  if i < hide {
+    ("hide", group.hide[i])
+  } else if i < hide + rename {
+    ("rename", group.rename[i - hide].0)
+  } else {
+    ("fix", group.fix[i - hide - rename].0)
+  }
+}
+
+#[track_caller]
+const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
+  let inner = collect(group.table);
+  check_lists(table, group, &inner);
+  let mut i = 0;
+  while i < inner.len {
+    let mut name = inner.names[i];
+    i += 1;
+    let word = match name.now {
+      Some(now) => now,
+      None => name.name,
+    };
+    if is_in(name.name, group.hide) {
+      if name.required {
+        let text = Text::new()
+          .tick(table.of)
+          .push(" hides the word ")
+          .tick(word);
+        let text = text.push(" of its group ").group(group);
+        text
+          .push(", which requires it; use `fix` and give a value")
+          .panic();
+      }
+      continue;
+    }
+    // An earlier name goes with its word.
+    if is_in(word, group.hide) || second(word, group.fix).is_some() {
+      continue;
+    }
+    if let Some(new) = second(word, group.rename) {
+      if name.now.is_some() {
+        name.now = Some(new);
+      } else {
+        name.name = new;
+      }
+    }
+    name.from = Some(group);
+    all.add(table, name);
+  }
+  let mut i = 0;
+  while i < inner.pairs_len {
+    if let Some(pair) = seen_from_above(table, group, inner.pairs[i]) {
+      all.pair(table, pair);
+    }
+    i += 1;
+  }
+}
+
+/// A rule of a group as the layer above has it, if it can still be broken there.
+#[track_caller]
+const fn seen_from_above(table: &Table, group: &Group, mut pair: Pair) -> Option<Pair> {
+  let hidden = pair.other.fixed.is_none() && is_in(pair.other.name, group.hide);
+  if pair.word.fixed.is_none() && is_in(pair.word.name, group.hide) {
+    return None;
+  }
+  if hidden {
+    if matches!(pair.link, Link::NotWith) {
+      return None;
+    }
+    let text = Text::new()
+      .tick(table.of)
+      .push(" hides the word ")
+      .tick(pair.other.name);
+    let text = text.push(" of its group ").group(group).push(", which ");
+    text
+      .tick(pair.word.name)
+      .push(" needs; hide that too, or use `fix`")
+      .panic();
+  }
+  pair.word = side(group, pair.word);
+  pair.other = side(group, pair.other);
+  let off = match pair.other.fixed {
+    Some(value) => eq(value, "false"),
+    None => false,
+  };
+  let broken = match pair.link {
+    Link::NotWith => pair.word.fixed.is_some() && pair.other.fixed.is_some(),
+    Link::NeedsOn => off,
+    Link::Needs => false,
+  };
+  if broken {
+    let text = Text::new()
+      .tick(table.of)
+      .push(" gives a value to ")
+      .tick(pair.other.name);
+    let text = text.push(" that the rule of ").tick(pair.word.name);
+    text
+      .push(" in its group ")
+      .group(group)
+      .push(" does not allow")
+      .panic();
+  }
+  Some(pair)
+}
+
+const fn side(group: &Group, side: Side) -> Side {
+  if side.fixed.is_some() {
+    return side;
+  }
+  let fixed = second(side.name, group.fix);
+  let name = match second(side.name, group.rename) {
+    Some(new) => new,
+    None => side.name,
+  };
+  Side { name, fixed }
+}
+
+#[track_caller]
+const fn add_rules(all: &mut All, table: &Table) {
+  let mut i = 0;
+  while i < table.rules.len() {
+    let rule = &table.rules[i];
+    i += 1;
+    let mut j = 0;
+    while j < rule.others.len() {
+      let other = rule.others[j];
+      j += 1;
+      if !all.word(other) {
+        let text = Text::new()
+          .tick(table.of)
+          .push(": a rule of the word ")
+          .tick(rule.word);
+        text
+          .push(" names ")
+          .tick(other)
+          .push(", which is no word of it")
+          .panic();
+      }
+      let word = Side {
+        name: rule.word,
+        fixed: None,
+      };
+      let other = Side {
+        name: other,
+        fixed: None,
+      };
+      all.pair(
+        table,
+        Pair {
+          word,
+          link: rule.link,
+          other,
+        },
+      );
+    }
+  }
+}
+
+#[track_caller]
+const fn collect(table: &Table) -> All {
+  let mut all = All::new();
+  let mut i = 0;
+  while i < table.own.len() {
+    add_own(&mut all, table, &table.own[i]);
+    i += 1;
+  }
+  let mut i = 0;
+  while i < table.groups.len() {
+    add_group(&mut all, table, &table.groups[i]);
+    i += 1;
+  }
+  add_rules(&mut all, table);
+  if let Some(key) = table.key {
+    if !all.word(key) {
+      let text = Text::new().tick(table.of).push(": `key` names ").tick(key);
+      text.push(", which is no word of it").panic();
+    }
+  }
+  if !table.contexts.is_empty() {
+    check_contexts(table, &all);
+  }
+  all
+}
+
+#[track_caller]
+const fn check_contexts(table: &Table, all: &All) {
+  let mut i = 0;
+  while i < all.len {
+    let name = &all.names[i];
+    i += 1;
+    let mut j = 0;
+    while j < name.only.len() {
+      if second(name.only[j], table.contexts).is_none() {
+        let text = Text::new()
+          .tick(table.of)
+          .push(" is not read in the context ");
+        text
+          .tick(name.only[j])
+          .push(", which its word ")
+          .tick(name.name)
+          .push(" names")
+          .panic();
+      }
+      j += 1;
+    }
+  }
+}
+
+impl Table {
+  /// The same table. It stops the compilation when a word is there twice in one context, when a
+  /// list or a rule names a word that is not there, or when a layer takes away what a rule or a
+  /// group needs.
+  #[track_caller]
+  pub const fn checked(self) -> Self {
+    let _ = collect(&self);
+    self
+  }
+}
