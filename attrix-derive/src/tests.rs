@@ -81,6 +81,7 @@ fn what_an_enum_does_not_take() {
         E(u8, u8),
         #[attrix(flatten)]
         F(A),
+        G(#[attrix(was(x))] u8),
       }
     }),
     [
@@ -90,6 +91,7 @@ fn what_an_enum_does_not_take() {
       "`default` is for a variant without a value, and has none itself",
       "a variant holds nothing, one value, or named fields",
       "`A` cannot be flattened into itself",
+      "`was` stands on the variant, and not on its value",
     ]
   );
   assert_eq!(

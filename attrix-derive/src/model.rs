@@ -193,6 +193,17 @@ impl Words {
     }
   }
 
+  /// Of the value of a variant, which has no name and takes none.
+  pub fn none(attrs: &[Attribute]) -> syn::Result<()> {
+    each(attrs, |word, _| {
+      let text = format!(
+        "`{}` stands on the variant, and not on its value",
+        word.text
+      );
+      Err(syn::Error::new(word.span, text))
+    })
+  }
+
   /// Of a variant, which takes fewer words.
   pub fn of_variant(attrs: &[Attribute], fields: &Fields) -> syn::Result<Self> {
     let words = Self::read(attrs)?;

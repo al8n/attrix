@@ -60,7 +60,11 @@ fn variant(of: &Container, variant: &Variant) -> syn::Result<Read> {
     span: variant.ident.span(),
   };
   let one = match &variant.fields {
-    Fields::Unnamed(fields) if fields.unnamed.len() == 1 => Some(fields.unnamed[0].ty.clone()),
+    Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
+      let field = &fields.unnamed[0];
+      Words::none(&field.attrs)?;
+      Some(field.ty.clone())
+    }
     Fields::Unnamed(_) => {
       let text = "a variant holds nothing, one value, or named fields";
       return Err(syn::Error::new(variant.fields.span(), text));
