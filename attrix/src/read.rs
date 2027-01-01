@@ -33,6 +33,8 @@ pub struct Word<'a> {
   pub state: State,
   /// What follows it.
   pub form: Form<'a>,
+  /// What is read of it joins what was read of it before.
+  pub joins: bool,
 }
 
 impl<'a> Word<'a> {
@@ -137,6 +139,9 @@ pub trait Value: Sized + Clone {
   /// Of a struct: the word that `= value` sets.
   #[doc(hidden)]
   const MAIN: Option<&'static str> = None;
+  /// It holds words, so that several of it can be joined.
+  #[doc(hidden)]
+  const JOINS: bool = false;
   /// Whoever evaluates it has the table checked of what stands in the parentheses.
   #[doc(hidden)]
   const TABLES: () = ();

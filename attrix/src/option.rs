@@ -14,6 +14,7 @@ impl<T: Value> Value for Option<T> {
   const REQUIRED: bool = false;
   const REPEATS: bool = T::REPEATS;
   const LISTED: bool = T::LISTED;
+  const JOINS: bool = T::JOINS;
   const MAIN: Option<&'static str> = T::MAIN;
   const TABLES: () = T::TABLES;
   type Draft = T::Draft;
@@ -52,6 +53,7 @@ impl<T: Value> Value for Box<T> {
   const REQUIRED: bool = T::REQUIRED;
   const REPEATS: bool = T::REPEATS;
   const LISTED: bool = T::LISTED;
+  const JOINS: bool = T::JOINS;
   const MAIN: Option<&'static str> = T::MAIN;
   const TABLES: () = T::TABLES;
   type Draft = Option<Box<T::Draft>>;

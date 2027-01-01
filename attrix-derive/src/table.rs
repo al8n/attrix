@@ -71,7 +71,10 @@ impl Container {
       let doc = &own.doc;
       some.extend(quote!(doc: #doc,));
     }
-    let entry = quote_spanned!(mixed(ty.span())=> #p::Entry::of::<#ty>(#name));
+    let mut entry = quote_spanned!(mixed(ty.span())=> #p::Entry::of::<#ty>(#name));
+    if own.join {
+      entry.extend(quote_spanned!(mixed(ty.span())=> .joined::<#ty>()));
+    }
     match some.is_empty() {
       true => entry,
       false => quote!(#p::Entry { #some ..#entry }),

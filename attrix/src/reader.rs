@@ -39,6 +39,7 @@ pub(crate) fn values(word: &str, input: ParseStream<'_>, cx: &mut Cx, take: Take
         written: word,
         state,
         form: Form::Eq(input),
+        joins: false,
       },
       cx,
     );
@@ -106,6 +107,7 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
       written: &written,
       state,
       form,
+      joins: false,
     }
   };
   if is_eq {
@@ -155,6 +157,20 @@ fn go_on(input: ParseStream<'_>, start: ParseStream<'_>) {
   if !ends(input.cursor()) || found > input.cursor() {
     let _ = start.step(|from| Ok(((), behind(*from))));
     input.advance_to(start);
+  }
+}
+
+/// Whether one of the entries begins with `word`.
+pub(crate) fn has_word(input: ParseStream<'_>, word: &str) -> bool {
+  let mut at = input.cursor();
+  loop {
+    if at.ident().is_some_and(|(there, _)| there.unraw() == word) {
+      return true;
+    }
+    match behind(at).punct() {
+      Some((_, next)) => at = next,
+      None => return false,
+    }
   }
 }
 

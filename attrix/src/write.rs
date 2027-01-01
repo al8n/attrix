@@ -53,6 +53,8 @@ pub struct Writer {
   only: Option<&'static str>,
   /// The word that is written does not take `= ..`.
   no_eq: bool,
+  /// Several of the word that is written would be read as one.
+  pub(crate) joins: bool,
 }
 
 impl Writer {
@@ -222,6 +224,7 @@ pub fn word<V: Value>(
   }
   let mut written = Writer {
     no_eq: entry.no_eq,
+    joins: entry.joins,
     ..Writer::default()
   };
   value.value_write(entry.name, &mut written, cx);
@@ -236,6 +239,7 @@ pub fn word<V: Value>(
   let without = default.map(|default| {
     let mut without = Writer {
       no_eq: entry.no_eq,
+      joins: entry.joins,
       ..Writer::default()
     };
     cx.unheard(|cx| default.value_write(entry.name, &mut without, cx));
@@ -399,9 +403,10 @@ pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer,
   let (word, here) = (cx.spell(name), cx.here());
   cx.open(&word, here);
   let mut inner = Writer::default();
-  value.words_write(&mut inner, cx);
+  let table = table_of::<G>();
+  cx.inside(table, |cx| value.words_write(&mut inner, cx));
   cx.close();
-  let inner = inner.settle(table_of::<G>(), cx);
+  let inner = inner.settle(table, cx);
   match &inner.items[..] {
     [] if G::FORMS.has(Forms::ALONE) => out.alone(name),
     [

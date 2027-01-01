@@ -94,7 +94,7 @@ fn what_an_enum_does_not_take() {
       }
     }),
     [
-      "`main` and the rules are for a field: one variant stands alone",
+      "`main`, `join` and the rules are for a field: one variant stands alone",
       "`flatten` is for a variant that holds a group",
       "`default` is for a variant without a value, and has none itself",
       "`default` is for a variant without a value, and has none itself",

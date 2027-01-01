@@ -187,6 +187,8 @@ pub struct Fault {
   pub(crate) kind: Kind,
   pub(crate) inside: Vec<String>,
   pub(crate) near: Option<Span>,
+  /// Where the word is given first, if this is a second one.
+  pub(crate) first: Option<Place>,
   pub(crate) note: &'static str,
 }
 
@@ -214,6 +216,11 @@ impl Fault {
   /// The very token inside a value, where `syn` knows it.
   pub fn near(&self) -> Option<Span> {
     self.near
+  }
+
+  /// Where a word that is given twice stands first.
+  pub fn first(&self) -> Option<&Place> {
+    self.first.as_ref()
   }
 
   /// The reason or the way out, as the macro's author gives it with the rule that is broken.

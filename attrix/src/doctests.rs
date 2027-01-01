@@ -182,3 +182,14 @@ struct Forms;
 /// }
 /// ```
 struct NoneLeft;
+
+/// Only what holds a group can be joined:
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   #[attrix(join)]
+///   id: Option<u8>,
+/// }
+/// ```
+struct NoGroup;

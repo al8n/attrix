@@ -20,13 +20,16 @@ pub fn table_of<G: Words>() -> &'static Table {
 /// Finds whose a word is, and calls `own` or `group` with the index.
 pub fn read(
   table: &'static Table,
-  word: Word<'_>,
+  mut word: Word<'_>,
   cx: &mut Cx,
   own: impl FnOnce(usize, Word<'_>, &mut Cx),
   group: impl FnOnce(usize, Word<'_>, &mut Cx),
 ) {
   match table.step(word.name, Some(cx.context())) {
-    Some(Step::Own(index)) => own(index, word, cx),
+    Some(Step::Own(index)) => {
+      word.joins = table.own[index].joins;
+      own(index, word, cx);
+    }
     Some(Step::Group(index, name)) => {
       cx.through(&table.groups[index], |cx| {
         group(index, word.named(name), cx)
@@ -111,6 +114,7 @@ fn fix<G: Words>(
         written: name,
         state: State::Fixed,
         form,
+        joins: false,
       };
       cx.through(group, |cx| G::words_read(draft, word, cx));
       if !input.is_empty() {

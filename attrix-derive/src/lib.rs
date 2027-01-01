@@ -23,7 +23,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// | | |
 /// |---|---|
 /// | `name = x`, `name(x, old_x)` | the attribute that it is read from, and its other names. Writes `from_attributes`, `read_attributes`, `read_group` and `Parse` |
-/// | `contexts(on_type, on_field = "a field")` | the places that it is read at, and how a text calls them. `Cx::new` is given one, and `from_attributes` and `Parse`, which have none, are not written |
+/// | `contexts(on_type, on_field = "a field")` | the places that it is read at, and how a text calls them. `Cx::new` is given one, and `from_attributes` and `Parse`, which have none, are not written. A group that a word holds, or that is flattened, has those of the group that it stands in; it names them itself only to call them otherwise |
 /// | `elsewhere(TypeWords = "a type")` | another group, whose words are refused with "`x` is for a type" |
 /// | `key = word` | the word that tells two entries of an `Each` apart |
 /// | `of = "library"` | whose the features are; otherwise it is the first `name`, or the crate |
@@ -42,6 +42,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `needs_one_of(a, b)` | the word needs at least one of those |
 /// | `not_with(a, b)` | the word stands beside none of those |
 /// | `only(on_field)` | the contexts that have the word |
+/// | `join` | the word may stand several times, and all of them are one: `x(a), x(b)` is `x(a, b)`. It holds a group; of an `Each`, the entries with a key stand for themselves |
 /// | `no_eq` | the word is not written as `word = ..`, and a list with one entry is `word(a)` |
 /// | `no_empty` | `word()` is refused |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |

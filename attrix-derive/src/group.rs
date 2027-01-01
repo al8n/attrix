@@ -36,7 +36,7 @@ pub fn expand(of: &Container, body: &Body) -> TokenStream {
     .collect();
   let (draft, words) = (draft(of, &fields, &defaults), words(of, body));
   let (short, main) = short(of, body);
-  let (value, ways_in, check) = (value(of, &short, &main), ways_in(of), check(of));
+  let (value, ways_in, check) = (value(of, &short, &main, true), ways_in(of), check(of));
   quote_spanned! {Span::mixed_site()=>
     #[allow(unused_variables, unreachable_pub, clippy::needless_update)]
     const _: () = {
@@ -264,7 +264,7 @@ fn short(of: &Container, body: &Body) -> (TokenStream, TokenStream) {
 }
 
 /// A group is the value of a word too.
-pub fn value(of: &Container, short: &TokenStream, name: &TokenStream) -> TokenStream {
+pub fn value(of: &Container, short: &TokenStream, name: &TokenStream, joins: bool) -> TokenStream {
   let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
   let (generics, args, bounds) = of.generics.split_for_impl();
   quote! {
@@ -272,6 +272,7 @@ pub fn value(of: &Container, short: &TokenStream, name: &TokenStream) -> TokenSt
     impl #generics #krate::Value for #ident #args #bounds {
       const FORMS: #p::Forms = #p::Forms::of_group(<Self as #krate::Words>::REQUIRED, #short);
       const MAIN: ::core::option::Option<&'static str> = #name;
+      const JOINS: bool = #joins;
       const TABLES: () = { let _ = &<Self as #krate::Words>::TABLE; };
       type Draft = #p::Nested<<Self as #krate::Words>::Draft>;
 

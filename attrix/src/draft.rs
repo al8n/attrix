@@ -5,7 +5,7 @@ use crate::{
   cx::Cx,
   fault::{Kind, Part},
   near,
-  place::State,
+  place::{Place, State},
   read::{Form, Word, Words},
   reader,
 };
@@ -38,7 +38,7 @@ impl<T> Slot<T> {
       self.state = word.state.clone();
       self.value = read(&word, cx);
     } else {
-      twice(&word, cx);
+      twice(&word, &self.state, cx);
       cx.unheard(|cx| read(&word, cx));
     }
   }
@@ -65,21 +65,17 @@ impl<T> Slot<T> {
   }
 }
 
-fn twice(word: &Word<'_>, cx: &mut Cx) {
-  let place = word.place(cx);
-  cx.fault(
-    &place,
-    Part::Word,
-    Kind::Twice {
-      word: word.written.to_owned(),
-    },
-  );
+fn twice(word: &Word<'_>, first: &State, cx: &mut Cx) {
+  let (place, word) = (word.place(cx), word.written.to_owned());
+  cx.fault_twice(&place, first.at(), Kind::Twice { word });
 }
 
 /// Of a word that holds a group. `D` is the group's own draft.
 #[derive(Clone, Default)]
 pub struct Nested<D> {
   state: State,
+  /// The places of those that have joined the first.
+  joined: Vec<Place>,
   written: String,
   /// What follows the word is wrong as a whole, and there is a fault for it.
   is_wrong: bool,
@@ -94,12 +90,24 @@ impl<D: Default + Clone> Nested<D> {
     main: Option<&'static str>,
     cx: &mut Cx,
   ) {
-    if self.state != State::No {
-      twice(&word, cx);
+    if self.state == State::No {
+      self.state = word.state.clone();
+      self.written = word.written.to_owned();
+    } else if word.joins {
+      self.joined.push(word.place(cx));
+    } else {
+      twice(&word, &self.state, cx);
       return cx.unheard(|cx| Self::default().read::<G>(word, main, cx));
     }
-    self.state = word.state.clone();
-    self.written = word.written.to_owned();
+    cx.inside(&G::TABLE, |cx| self.read_form::<G>(word, main, cx));
+  }
+
+  fn read_form<G: Words<Draft = D>>(
+    &mut self,
+    word: Word<'_>,
+    main: Option<&'static str>,
+    cx: &mut Cx,
+  ) {
     let draft = &mut self.draft;
     match (word.form, main) {
       (Form::Paren(input), _) => {
@@ -115,7 +123,7 @@ impl<D: Default + Clone> Nested<D> {
         }
       },
       (Form::Eq(_), None) if G::TABLE.choice => {
-        self.is_wrong = !choice::short::<G>(draft, &word, cx);
+        self.is_wrong |= !choice::short::<G>(draft, &word, cx);
       }
       // The table gives no `=` to another group without a main word.
       (Form::Eq(_), None) | (Form::Alone, _) => {}
@@ -136,7 +144,8 @@ impl<D: Default + Clone> Nested<D> {
     }
     let place = self.state.at().cloned().unwrap_or_else(|| cx.here());
     cx.open(&self.written, place);
-    let value = G::words_finish(self.draft, cx);
+    cx.also(self.joined);
+    let value = cx.inside(&G::TABLE, |cx| G::words_finish(self.draft, cx));
     cx.close();
     value
   }

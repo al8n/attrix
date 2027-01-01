@@ -61,6 +61,8 @@ pub struct Entry {
   pub no_eq: bool,
   /// `word()` is refused.
   pub no_empty: bool,
+  /// Several of it are read as one.
+  pub joins: bool,
   /// The contexts that have the word. Empty: all of them.
   pub only: &'static [&'static str],
   pub doc: &'static str,
@@ -77,8 +79,22 @@ impl Entry {
       feature: None,
       no_eq: false,
       no_empty: false,
+      joins: false,
       only: &[],
       doc: "",
+    }
+  }
+
+  /// The same for a word of which several are read as one.
+  #[track_caller]
+  pub const fn joined<V: Value>(self) -> Self {
+    assert!(
+      V::JOINS,
+      "`join` is for a word that holds a group, as itself, as `Option` or as `Each`"
+    );
+    Self {
+      joins: true,
+      ..self
     }
   }
 

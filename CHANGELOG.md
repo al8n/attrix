@@ -18,3 +18,9 @@ opens a new, empty `## Unreleased` above it.
   `rename`, `fix`, a context of their own), and the ways in from an attribute.
 - `#[derive(Attrix)]` for enums: words of which one may be there, alone, with a value, with fields, or
   as the words of a group.
+- `join`: several entries of a word are read as one. A fault for a word that is given twice has both
+  places.
+- `needs_one_of`, and a `note` of the author with a rule.
+- `no_eq` and `no_empty` refuse a form of a word, and `was` names the form to write now.
+- A flattened group may stand in a `Box`, and a group in a word may call the contexts by names of its
+  own.

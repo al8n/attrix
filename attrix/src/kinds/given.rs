@@ -42,6 +42,7 @@ impl<T: Value> Value for Given<T> {
   const REQUIRED: bool = T::REQUIRED;
   const REPEATS: bool = T::REPEATS;
   const LISTED: bool = T::LISTED;
+  const JOINS: bool = T::JOINS;
   const MAIN: Option<&'static str> = T::MAIN;
   const TABLES: () = T::TABLES;
   type Draft = T::Draft;

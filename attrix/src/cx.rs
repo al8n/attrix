@@ -26,6 +26,8 @@ struct Written {
 struct Level {
   word: String,
   place: Place,
+  /// Of a word that stands several times and is read as one: the places of the others.
+  also: Vec<Place>,
   next: u32,
   /// The groups of this level that are being read, the outermost first.
   views: Vec<&'static Group>,
@@ -79,13 +81,17 @@ impl Cx {
 
   /// All that is wrong so far, each at its token. `None` if nothing is.
   pub fn error(&self) -> Option<syn::Error> {
-    let error = |fault: &Fault| {
+    let errors = |fault: &Fault| {
       let span = fault
         .near
         .unwrap_or_else(|| self.span(&fault.place, fault.part));
-      syn::Error::new(span, fault)
+      let first = fault.first.as_ref().map(|first| {
+        let text = "it is given here first";
+        syn::Error::new(self.span(first, Part::Word), text)
+      });
+      std::iter::once(syn::Error::new(span, fault)).chain(first)
     };
-    let mut errors = self.faults.iter().map(error);
+    let mut errors = self.faults.iter().flat_map(errors);
     let first = errors.next()?;
     Some(errors.fold(first, |mut all, error| {
       all.combine(error);
@@ -143,8 +149,18 @@ impl Cx {
       kind,
       inside,
       near,
+      first: None,
       note: "",
     });
+  }
+
+  /// A second one, where only one may be.
+  pub(crate) fn fault_twice(&mut self, place: &Place, first: Option<&Place>, kind: Kind) {
+    let before = self.faults.len();
+    self.fault(place, Part::Word, kind);
+    for fault in &mut self.faults[before..] {
+      fault.first = first.cloned();
+    }
   }
 
   /// Runs, and gives the faults of it the note of a rule.
@@ -184,9 +200,12 @@ impl Cx {
   /// Whether an entry of this level has the word, by the name that the user writes. If the word
   /// has no state all the same, the entry was refused, and its fault says more than another one.
   pub(crate) fn is_tried(&self, word: &str) -> bool {
-    let here = self.here();
+    let level = self.level();
+    let is_here = |place: Option<Place>| {
+      place.is_some_and(|place| place == level.place || level.also.contains(&place))
+    };
     let mut entries = self.written.iter();
-    entries.any(|(place, entry)| entry.word == word && place.parent().as_ref() == Some(&here))
+    entries.any(|(place, entry)| entry.word == word && is_here(place.parent()))
   }
 
   /// Runs, and forgets the faults of it.
@@ -220,6 +239,17 @@ impl Cx {
     Place::new(self.items.len() as u32 - 1, Vec::new())
   }
 
+  /// Runs inside a word. What its group calls the contexts goes before what the group above does.
+  pub(crate) fn inside<T>(&mut self, table: &Table, run: impl FnOnce(&mut Self) -> T) -> T {
+    let outer = self.contexts;
+    if !table.contexts.is_empty() {
+      self.contexts = table.contexts;
+    }
+    let value = run(self);
+    self.contexts = outer;
+    value
+  }
+
   /// The contexts of the group that is read, for the texts.
   pub(crate) fn top(&mut self, contexts: &'static [(&'static str, &'static str)]) -> bool {
     self.contexts = contexts;
@@ -249,10 +279,16 @@ impl Cx {
     self.levels.push(Level {
       word,
       place,
+      also: Vec::new(),
       next: 0,
       views: Vec::new(),
       because: None,
     });
+  }
+
+  /// The level is that of several entries, and these are the places of the others.
+  pub(crate) fn also(&mut self, places: Vec<Place>) {
+    self.level_mut().also = places;
   }
 
   /// Another attribute of the item goes on counting where the last one ended.

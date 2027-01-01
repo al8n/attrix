@@ -138,7 +138,7 @@ pub fn expand(of: &Container, data: &DataEnum) -> syn::Result<TokenStream> {
     true => quote!(::core::option::Option::Some(#p::Forms::EQ)),
     false => none.clone(),
   };
-  let value = group::value(of, &short, &none);
+  let value = group::value(of, &short, &none, false);
   let (ways_in, check) = (group::ways_in(of), group::check(of));
   Ok(quote_spanned! {Span::mixed_site()=>
     #[allow(unused_variables, unreachable_pub, clippy::needless_update)]

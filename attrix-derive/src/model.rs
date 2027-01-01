@@ -96,6 +96,7 @@ pub struct Own {
   pub feature: Option<String>,
   pub no_eq: bool,
   pub no_empty: bool,
+  pub join: bool,
   pub doc: String,
 }
 
@@ -127,6 +128,7 @@ pub struct Words {
   feature: Option<String>,
   no_eq: Option<()>,
   no_empty: Option<()>,
+  join: Option<()>,
   flatten: Option<()>,
   context: Option<Name>,
   hide: Vec<Name>,
@@ -180,6 +182,7 @@ impl Words {
       "feature" => input::once(&mut self.feature, word, input::value(input, input::text)?),
       "no_eq" => input::once(&mut self.no_eq, word, ()),
       "no_empty" => input::once(&mut self.no_empty, word, ()),
+      "join" => input::once(&mut self.join, word, ()),
       "flatten" => {
         input::once(&mut self.flatten, word, ())?;
         if !input::is_open(input) {
@@ -198,7 +201,7 @@ impl Words {
       _ => Err(input::unknown(
         word,
         "`name`, `was`, `default`, `main`, `needs`, `needs_one_of`, `not_with`, `only`, `feature`, `no_eq`, \
-         `no_empty`, `flatten`, \
+         `no_empty`, `join`, `flatten`, \
          `hide`, `rename`, `fix`",
       )),
     }
@@ -223,8 +226,8 @@ impl Words {
       None => Ok(()),
     };
     refuse(
-      &["main", "needs", "needs_one_of", "not_with"],
-      "`main` and the rules are for a field: one variant stands alone",
+      &["main", "join", "needs", "needs_one_of", "not_with"],
+      "`main`, `join` and the rules are for a field: one variant stands alone",
     )?;
     if !matches!(fields, Fields::Unnamed(_)) {
       refuse(
@@ -282,6 +285,7 @@ impl Words {
       feature: self.feature,
       no_eq: self.no_eq.is_some(),
       no_empty: self.no_empty.is_some(),
+      join: self.join.is_some(),
       doc,
     })
   }
