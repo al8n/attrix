@@ -193,3 +193,49 @@ struct NoneLeft;
 /// }
 /// ```
 struct NoGroup;
+
+/// Only one field takes the words that no table knows, its groups counted in:
+///
+/// ```
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   #[attrix(rest)]
+///   others: attrix::Named<attrix::Any>,
+/// }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Above {
+///   #[attrix(flatten)]
+///   words: Words,
+/// }
+/// ```
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   #[attrix(rest)]
+///   others: attrix::Named<attrix::Any>,
+/// }
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Above {
+///   #[attrix(flatten)]
+///   words: Words,
+///   #[attrix(rest)]
+///   more: attrix::Named<attrix::Any>,
+/// }
+/// ```
+///
+/// And none in an enum:
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix, Clone)]
+/// struct Words {
+///   #[attrix(rest)]
+///   others: attrix::Named<attrix::Any>,
+/// }
+/// #[derive(attrix::Attrix, Clone)]
+/// enum Above {
+///   #[attrix(flatten)]
+///   Words(Words),
+/// }
+/// ```
+struct OneRest;
