@@ -359,3 +359,22 @@ fn a_word_that_is_a_switch_or_a_group() {
     assert_eq!(write(&row).as_deref(), Ok(short));
   }
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Layer {
+  #[attrix(flatten)]
+  inside: Inside,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Inside {
+  loud: Flag,
+  list: Option<Box<Layer>>,
+}
+
+#[test]
+fn a_group_that_holds_what_it_is_flattened_into() {
+  let layer = read::<Layer>("list(list(loud))").expect("right");
+  let list = layer.inside.list.expect("written");
+  assert!(list.inside.list.expect("written").inside.loud.0);
+}
