@@ -150,7 +150,12 @@ impl Writer {
     quote!(#(#items),*)
   }
 
-  fn same(&self, other: &Self) -> bool {
+  /// Whether the word is wanted.
+  pub(crate) fn asks_for(&self, word: &str) -> bool {
+    self.only.is_none_or(|only| only == word)
+  }
+
+  pub(crate) fn same(&self, other: &Self) -> bool {
     self.items.len() == other.items.len()
       && self
         .items
@@ -270,7 +275,7 @@ pub fn word<V: Value>(
   out: &mut Writer,
   cx: &mut Cx,
 ) {
-  if out.only.is_some_and(|only| only != cx.spell(entry.name)) {
+  if !out.asks_for(&cx.spell(entry.name)) {
     return;
   }
   let mut written = Writer::of_word(entry);

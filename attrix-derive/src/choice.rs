@@ -105,7 +105,8 @@ fn variant(of: &Container, variant: &Variant) -> syn::Result<(bool, Read)> {
     }
     _ => (parse_quote!(#krate::Flag), Shape::Unit),
   };
-  Ok(Read::Own(words.own(name, ty, doc(&variant.attrs))?, shape))
+  let own = words.own(of, name, ty, doc(&variant.attrs))?;
+  Ok((is_default, Read::Own(Box::new(own), shape)))
 }
 
 /// `OkOrElse` is `ok_or_else`, and `HTTPServer` is `http_server`.
@@ -143,7 +144,10 @@ pub fn expand(of: &Container, data: &DataEnum) -> syn::Result<TokenStream> {
   });
   let mut fields = vec![(format_ident!("choice"), quote!(#p::Choice))];
   fields.extend(own.chain(flat).enumerate().map(|(i, ty)| (field(i), ty)));
-  let draft = group::draft(of, &fields, &[]);
+  let fns = choice.own.iter().enumerate();
+  let fns = fns.flat_map(|(i, (_, own, _))| of.word_fns(&field(i), own));
+  let fns: Vec<_> = fns.chain(of.own_fns()).collect();
+  let draft = group::draft(of, &fields, &fns);
   let words = words(of, &choice);
   let none = quote!(::core::option::Option::None);
   let units = choice
@@ -222,7 +226,8 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
       .map(|(i, ty)| (field(first_flat + i), ty))
   };
   let (nothing, no) = (quote!({}), quote!(#p::State::No));
-  let read_own = own().map(|(field, ty)| quote!(#ty::value_read(&mut draft.#field, word, cx)));
+  let read_own = choice.own.iter().enumerate();
+  let read_own = read_own.map(|(i, (_, own, _))| of.read_word(&field(i), own));
   let read_own = group::by_index(read_own, &nothing);
   let read_flat = flat().map(|(field, ty)| quote!(#ty::words_read(&mut draft.#field, word, cx)));
   let read_flat = group::by_index(read_flat, &nothing);
@@ -249,7 +254,10 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
       let value = quote!(#ty::value_finish(draft.#field, #name, cx)?);
       match shape {
         Shape::Unit => quote!({ #value; #some(Self::#variant) }),
-        Shape::Value => quote!(#some(Self::#variant(#value))),
+        Shape::Value => {
+          let value = of.finish_word(&field, own);
+          quote!(#some(Self::#variant(#value?)))
+        }
         Shape::Fields(all) => {
           let names: Vec<_> = all.2.iter().map(|field| &field.ident).collect();
           quote!({ let value = #value; #some(Self::#variant { #(#names: value.#names),* }) })
@@ -282,9 +290,12 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
           };
           quote!(Self::#variant => #p::write_word(#entry, &#on, #default, out, cx))
         }
-        Shape::Value => {
-          quote!(Self::#variant(value) => #p::write_variant(#entry, value, out, cx))
-        }
+        Shape::Value => match of.to_write(&field(i), own, &quote!(value)) {
+          Some(value) => {
+            quote!(Self::#variant(value) => #p::write_variant(#entry, #value, out, cx))
+          }
+          None => quote!(Self::#variant(_) => #p::write_none(#entry, out, cx)),
+        },
         Shape::Fields(all) => {
           let names: Vec<_> = all.2.iter().map(|field| &field.ident).collect();
           let locals: Vec<_> = (0..names.len())

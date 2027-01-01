@@ -22,6 +22,8 @@ mod read;
 mod reader;
 #[allow(missing_docs)]
 mod table;
+#[allow(missing_docs)]
+mod through;
 mod write;
 
 #[cfg(doctest)]
@@ -48,6 +50,7 @@ pub mod __private {
     place::State,
     read::{Form, Word},
     table::{Entry, Feature, Forms, Group, Link, OtherTable, Rule, Step, Table},
+    through::{Raw, With, finish_map, write_no_word, write_none},
     write::{
       Writer, group as write_flat, nested as write_nested, value as write_value, word as write_word,
     },

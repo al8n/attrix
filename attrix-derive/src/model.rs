@@ -5,6 +5,7 @@ use quote::{ToTokens, quote};
 use syn::{
   Attribute, Data, DeriveInput, Field, Fields, Generics, LitStr, Type, Visibility,
   parse::{Parse, ParseStream},
+  parse_quote,
 };
 
 use crate::{
@@ -87,7 +88,10 @@ impl Container {
 /// A word.
 pub struct Own {
   pub name: Name,
+  /// The type that is read.
   pub ty: Type,
+  /// What makes the field of it, whose type is another one.
+  pub map: Option<(Type, Map)>,
   /// Each with what stands behind the word now.
   pub was: Vec<(Name, String)>,
   pub default: Option<Without>,
@@ -205,6 +209,17 @@ impl Words {
       "allow_same" => input::once(&mut self.allow_same, word, ()),
       "no_empty" => input::once(&mut self.no_empty, word, ()),
       "join" => input::once(&mut self.join, word, ()),
+      "skip" => input::once(&mut self.skip, word, ()),
+      "rest" => input::once(&mut self.rest, word, ()),
+      "map" | "try_map" | "with" => {
+        let map = input::map(word, input)?;
+        if self.map.is_some() {
+          let text = "one of `map`, `try_map` and `with` makes the value";
+          return Err(syn::Error::new(word.span, text));
+        }
+        self.map = Some(map);
+        Ok(())
+      }
       "flatten" => {
         input::once(&mut self.flatten, word, ())?;
         if !input::is_open(input) {
@@ -223,8 +238,8 @@ impl Words {
       _ => Err(input::unknown(
         word,
         "`name`, `was`, `default`, `main`, `needs`, `needs_one_of`, `not_with`, `only`, `feature`, `no_eq`, \
-         `no_alone`, `no_empty`, `join`, `allow_same`, `flatten`, \
-         `hide`, `rename`, `fix`",
+         `no_alone`, `no_empty`, `join`, `allow_same`, `skip`, `rest`, `map`, `try_map`, `with`, \
+         `flatten`, `hide`, `rename`, `fix`",
       )),
     }
   }
@@ -255,6 +270,12 @@ impl Words {
       refuse(
         &["flatten"],
         "`flatten` is for a variant that holds a group",
+      )?;
+    }
+    if !matches!(fields, Fields::Unnamed(_)) {
+      refuse(
+        &["map", "try_map", "with"],
+        "a function makes the value of a variant, and this one has none",
       )?;
     }
     if !matches!((&words.default, fields), (Some(Without::Own), Fields::Unit)) {
@@ -300,6 +321,15 @@ impl Words {
 
   pub fn own(self, of: &Container, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
     let name = self.name.unwrap_or(name);
+    let (ty, map) = match self.map {
+      Some(map) => {
+        let p = of.hidden();
+        let from = map.from.clone();
+        let from = from.unwrap_or_else(|| parse_quote!(#p::With<#ty>));
+        (from, Some((ty, map)))
+      }
+      None => (ty, None),
+    };
     let was = self.was.into_iter().map(|(old, now)| {
       let rest = now.map(|now| behind(&name.text, &now)).transpose()?;
       Ok((old, rest.unwrap_or_default()))
@@ -308,6 +338,7 @@ impl Words {
       was: collect(was)?,
       name,
       ty,
+      map,
       default: self.default,
       main: self.main.is_some(),
       rules: self.rules,

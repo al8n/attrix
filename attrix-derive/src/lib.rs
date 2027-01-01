@@ -5,6 +5,7 @@
 mod alike;
 mod case;
 mod choice;
+mod fns;
 mod group;
 mod input;
 mod model;
@@ -39,6 +40,9 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `was(a, b)` | names of earlier versions, which are refused with "`a` is now `x`" |
 /// | `was(a = "x(b)")` | the same with the form that stands for it now: "`a` is now `x(b)`" |
 /// | `default`, `default = value`, `default = "path::to::f"` | the value if the word is not written |
+/// | `map(type = T, fn = f)` | a `T` is read, and `f(T)` is the field |
+/// | `try_map(type = T, fn = f)` | the same with a `Result` of the field. Its error, which is `Display`, stands at the value |
+/// | `with = f`, `with(fn = f)` | `f` reads what stands behind `word =`, for a type that is no `Value`. It is a `fn(ParseStream<'_>) -> syn::Result<Field>` |
 /// | `main` | `word = value` of the whole struct sets this field |
 /// | `needs(a, b = true)` | the word needs those, and `b` not as `b = false` |
 /// | `needs_one_of(a, b)` | the word needs at least one of those |
@@ -50,6 +54,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `no_alone` | `word` without anything behind it is refused |
 /// | `no_empty` | `word()` is refused |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |
+///
+/// A function is a path in quotes, or an expression, such as a closure. `map` and `try_map` take
+/// `write = g` beside `fn`, a `fn(&Field) -> T`, and `with(..)` takes one that gives a `TokenStream`.
+/// Without it the value is read, and refused when it is written.
 ///
 /// A rule takes `note = ".."` beside its words, `needs(type, note = "the type that it returns")`. It
 /// stands behind the text of the fault: "`fn` needs `type`: the type that it returns". More rules of
