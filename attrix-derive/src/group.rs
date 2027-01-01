@@ -53,18 +53,6 @@ pub fn draft_name() -> Ident {
   Ident::new("__AttrixDraft", Span::mixed_site())
 }
 
-/// The function that gives a default. In one of its own, no name of the written code is there for
-/// the expression.
-fn made(of: &Container, ident: &Ident, own: &Own) -> Option<TokenStream> {
-  let Some(Without::Value(value)) = &own.default else {
-    return None;
-  };
-  let ty = &own.ty;
-  // A path in quotes was no token of the input.
-  let value = own_self::in_tokens(value.clone(), &of.own_self);
-  Some(quote!(fn #ident() -> #ty { #value }))
-}
-
 /// The drafts of all fields. Its impls are written out, since a derive asks for them of each
 /// parameter.
 pub fn draft(

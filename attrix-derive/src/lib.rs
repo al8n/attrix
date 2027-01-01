@@ -80,8 +80,10 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `#[attrix(flatten)] Of(T)` | the words of the group `T`, without one for the variant |
 ///
 /// A word is the variant's name in snake case. A variant takes `name`, `was`, `only`, `feature`,
-/// `no_eq`, `no_alone`, `no_empty` and `allow_same`, as a field does, or what a flattened group takes. `default` is for one without a value, which is
-/// then the one that nobody has to write. On the enum stand the words that a struct has.
+/// `no_eq`, `no_alone`, `no_empty` and `allow_same`, as a field does, or what a flattened group takes; one with a value
+/// takes `map`, `try_map` and `with`. `default` is for one without a value, which is then the one that
+/// nobody has to write. `skip` is for one that no word gives, which may hold anything. On the enum
+/// stand the words that a struct has, without `default`.
 #[proc_macro_derive(Attrix, attributes(attrix))]
 pub fn attrix(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
   let input = parse_macro_input!(input as DeriveInput);
@@ -96,7 +98,7 @@ fn expand(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
   match &input.data {
     syn::Data::Struct(data) => Ok(group::expand(
       &of,
-      &model::Body::read(&input.ident, &data.fields)?,
+      &model::Body::read(&of, &input.ident, &data.fields)?,
     )),
     syn::Data::Enum(data) => choice::expand(&of, data),
     syn::Data::Union(_) => Err(syn::Error::new(

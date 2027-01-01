@@ -3,12 +3,13 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 use syn::{
-  Attribute, DeriveInput, Field, Fields, Generics, LitStr, Type, Visibility,
+  Attribute, Data, DeriveInput, Field, Fields, Generics, LitStr, Type, Visibility,
   parse::{Parse, ParseStream},
 };
 
 use crate::{
-  input::{self, Name, Rule, Without},
+  case::Case,
+  input::{self, Map, Name, Rule, Without},
   own_self,
 };
 
@@ -42,7 +43,7 @@ impl Container {
       "crate" => input::once(&mut krate, word, input::value(input, input::path)?),
       _ => Err(input::unknown(
         word,
-        "`name`, `contexts`, `elsewhere`, `key`, `of`, `crate`",
+        "`name`, `contexts`, `elsewhere`, `key`, `rename_all`, `default`, `alone`, `eq`, `of`, `crate`",
       )),
     })?;
     Ok(Self {
@@ -112,8 +113,23 @@ pub struct Flat {
   pub context: Option<Name>,
 }
 
+/// A field that no word fills.
+pub struct Skipped {
+  pub ty: Type,
+  pub default: Option<Without>,
+}
+
+/// The field that takes the words which no table knows.
+pub struct Rest {
+  pub ident: Ident,
+  pub name: Name,
+  pub ty: Type,
+  pub allow_same: bool,
+}
+
 /// The fields of a struct, each list in their order.
 pub struct Body {
+  pub skipped: Vec<(Ident, Skipped)>,
   pub own: Vec<(Ident, Own)>,
   pub flat: Vec<(Ident, Flat)>,
 }
@@ -254,6 +270,14 @@ impl Words {
     self.flatten.is_some()
   }
 
+  pub fn is_skipped(&self) -> bool {
+    self.skip.is_some()
+  }
+
+  pub fn is_default(&self) -> bool {
+    self.default.is_some()
+  }
+
   /// `of` is the type that the group is flattened into.
   pub fn flat(self, of: &Ident, name: Name, ty: Type) -> syn::Result<Flat> {
     if is_itself(&ty, of) {
@@ -274,7 +298,7 @@ impl Words {
     }
   }
 
-  pub fn own(self, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
+  pub fn own(self, of: &Container, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
     let name = self.name.unwrap_or(name);
     let was = self.was.into_iter().map(|(old, now)| {
       let rest = now.map(|now| behind(&name.text, &now)).transpose()?;
@@ -312,14 +336,15 @@ fn behind(word: &str, form: &LitStr) -> syn::Result<String> {
 }
 
 impl Body {
-  /// `of` is the type that they belong to.
-  pub fn read(of: &Ident, fields: &Fields) -> syn::Result<Self> {
-    let (mut own, mut flat) = (Vec::new(), Vec::new());
+  /// `ident` is the type that they belong to.
+  pub fn read(of: &Container, ident: &Ident, fields: &Fields) -> syn::Result<Self> {
+    let (mut own, mut flat, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    let mut rest = None;
     if let Fields::Unnamed(fields) = fields {
       let text = "`Attrix` is for a struct with named fields";
       return Err(syn::Error::new_spanned(fields, text));
     }
-    for (ident, field) in collect(fields.iter().map(|field| Self::field(of, field)))? {
+    for (ident, field) in collect(fields.iter().map(|field| Self::field(of, ident, field)))? {
       match field {
         Ok(word) => own.push((ident, word)),
         Err(group) => flat.push((ident, group)),
@@ -333,12 +358,12 @@ impl Body {
     Ok(Self { own, flat })
   }
 
-  fn field(of: &Ident, field: &Field) -> syn::Result<(Ident, Result<Own, Flat>)> {
+  fn field(of: &Container, itself: &Ident, field: &Field) -> syn::Result<(Ident, One)> {
     let words = Words::read(&field.attrs)?;
     let ident = field.ident.clone().expect("the fields have names");
-    let (name, ty) = (Name::of(&ident), field.ty.clone());
-    if words.flatten.is_none() {
-      return Ok((ident, Ok(words.own(name, ty, doc(&field.attrs))?)));
+    let (mut name, ty) = (Name::of(&ident), field.ty.clone());
+    if let Some(case) = of.rename_all {
+      name.text = case.of_field(&name.text);
     }
     Ok((ident, Err(words.flat(of, name, ty)?)))
   }

@@ -23,40 +23,55 @@ enum Shape {
 struct Choice {
   own: Vec<(Ident, Own, Shape)>,
   flat: Vec<(Ident, Flat)>,
+  /// Those that no word gives.
+  skipped: Vec<Ident>,
+  /// The variant without a value that nobody has to write.
+  default: Option<Ident>,
 }
 
 enum Read {
-  Own(Own, Shape),
-  Flat(Flat),
+  Own(Box<Own>, Shape),
+  Flat(Box<Flat>),
+  Skipped,
 }
 
 impl Choice {
   fn read(of: &Container, data: &DataEnum) -> syn::Result<Self> {
-    let (mut own, mut flat) = (Vec::new(), Vec::new());
+    let (mut own, mut flat, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
+    let mut default = None;
     for (variant, read) in collect(data.variants.iter().map(|one| Ok((one, variant(of, one)?))))? {
+      let (is_default, read) = read;
+      if is_default && default.replace(variant.ident.clone()).is_some() {
+        let text = "two variants are the `default`";
+        return Err(syn::Error::new(variant.ident.span(), text));
+      }
       match read {
-        Read::Own(word, shape) => own.push((variant.ident.clone(), word, shape)),
-        Read::Flat(group) => flat.push((variant.ident.clone(), group)),
+        Read::Own(word, shape) => own.push((variant.ident.clone(), *word, shape)),
+        Read::Flat(group) => flat.push((variant.ident.clone(), *group)),
+        Read::Skipped => skipped.push(variant.ident.clone()),
       }
     }
-    if let Some((ident, ..)) = own
-      .iter()
-      .filter(|(_, own, _)| own.default.is_some())
-      .nth(1)
-    {
-      return Err(syn::Error::new(
-        ident.span(),
-        "two variants are the `default`",
-      ));
-    }
-    Ok(Self { own, flat })
+    Ok(Self {
+      own,
+      flat,
+      skipped,
+      default,
+    })
   }
 }
 
-fn variant(of: &Container, variant: &Variant) -> syn::Result<Read> {
+/// The variant, and whether it is the default.
+fn variant(of: &Container, variant: &Variant) -> syn::Result<(bool, Read)> {
   let words = Words::of_variant(&variant.attrs, &variant.fields)?;
+  let is_default = words.is_default();
+  if words.is_skipped() {
+    return Ok((is_default, Read::Skipped));
+  }
+  let text = snake_case(&variant.ident.to_string());
   let name = crate::input::Name {
-    text: snake_case(&variant.ident.to_string()),
+    text: of
+      .rename_all
+      .map_or(text.clone(), |case| case.of_variant(&text)),
     span: variant.ident.span(),
   };
   let one = match &variant.fields {
@@ -72,14 +87,15 @@ fn variant(of: &Container, variant: &Variant) -> syn::Result<Read> {
     _ => None,
   };
   if let (Some(ty), true) = (&one, words.is_flat()) {
-    return Ok(Read::Flat(words.flat(&of.ident, name, ty.clone())?));
+    let group = words.flat(&of.ident, name, ty.clone())?;
+    return Ok((false, Read::Flat(Box::new(group))));
   }
   let krate = &of.krate;
   let (ty, shape): (Type, _) = match (one, &variant.fields) {
     (Some(ty), _) => (ty, Shape::Value),
     (None, Fields::Named(fields)) => {
       let inner = of.variant(&variant.ident);
-      let body = Body::read(&of.ident, &variant.fields)?;
+      let body = Body::read(&inner, &of.ident, &variant.fields)?;
       let (ident, (_, args, _)) = (&inner.ident, inner.generics.split_for_impl());
       let ty = parse_quote!(#ident #args);
       (
@@ -216,10 +232,9 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
   let state_flat = group::by_index(state_flat, &no);
 
   let some = quote!(::core::option::Option::Some);
-  let default = choice.own.iter().find(|(_, own, _)| own.default.is_some());
-  let required = default.is_none();
-  let without = match default {
-    Some((variant, ..)) => quote!(#some(Self::#variant)),
+  let required = choice.default.is_none();
+  let without = match &choice.default {
+    Some(variant) => quote!(#some(Self::#variant)),
     None => quote!({
       #p::one_of(&<Self as #krate::Words>::TABLE, cx);
       ::core::option::Option::None
@@ -291,9 +306,17 @@ fn words(of: &Container, choice: &Choice) -> TokenStream {
   let write_flat = choice.flat.iter().enumerate().map(|(i, (variant, _))| {
     quote!(Self::#variant(value) => #p::write_flat_variant(&<Self as #krate::Words>::TABLE.groups[#i], value, out, cx))
   });
-  let write = match choice.own.len() + choice.flat.len() {
+  let of_type = of.ident.to_string();
+  let write_skipped = choice.skipped.iter().map(|variant| {
+    // The one that nobody has to write is written as nothing.
+    match choice.default.as_ref() == Some(variant) {
+      true => quote!(Self::#variant => {}),
+      false => quote!(Self::#variant { .. } => #p::write_no_word(#of_type, cx)),
+    }
+  });
+  let write = match choice.own.len() + choice.flat.len() + choice.skipped.len() {
     0 => quote!(match *self {}),
-    _ => quote!(match self { #(#write_own,)* #(#write_flat,)* }),
+    _ => quote!(match self { #(#write_own,)* #(#write_flat,)* #(#write_skipped,)* }),
   };
   quote! {
     #[automatically_derived]
