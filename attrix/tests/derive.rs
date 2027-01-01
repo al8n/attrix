@@ -425,3 +425,33 @@ fn forms_that_the_author_refuses() {
   assert_eq!(faults::<Forms>("reserved = 3"), ["write `reserved(..)`"]);
   assert_eq!(faults::<Forms>("row = false"), ["write `row` or `row(..)`"]);
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Now {
+  #[attrix(was(option, option_loud = "optional(loud)"))]
+  optional: Option<shared::Options>,
+  #[attrix(was = default_path)]
+  default: Option<Arg>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Above {
+  #[attrix(flatten, rename(optional = maybe))]
+  now: Now,
+}
+
+#[test]
+fn an_earlier_name_of_a_form() {
+  assert_eq!(
+    faults::<Now>("option, option_loud(x), default_path = a"),
+    [
+      "`option` is now `optional`",
+      "`option_loud` is now `optional(loud)`",
+      "`default_path` is now `default`",
+    ]
+  );
+  assert_eq!(
+    faults::<Above>("option_loud"),
+    ["`option_loud` is now `maybe(loud)`"]
+  );
+}

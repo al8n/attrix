@@ -28,10 +28,10 @@ pub(crate) fn entry(table: &Table, word: &str, cx: &Cx) -> Result<&'static Entry
 fn refusal(table: &Table, word: &str, cx: &Cx) -> Kind {
   let here = Some(cx.context());
   let owned = word.to_owned();
-  if let Some(new) = table.now(word, here) {
+  if let Some((new, rest)) = table.now(word, here) {
     return Kind::Renamed {
       old: owned,
-      new: new.to_owned(),
+      new: format!("{new}{rest}"),
     };
   }
   let other = |(other, _): &&(crate::table::OtherTable, _)| other().entry(word, None).is_some();

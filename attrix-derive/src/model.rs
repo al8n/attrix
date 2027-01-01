@@ -3,7 +3,7 @@
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 use syn::{
-  Attribute, DeriveInput, Field, Fields, Generics, Type, Visibility,
+  Attribute, DeriveInput, Field, Fields, Generics, LitStr, Type, Visibility,
   parse::{Parse, ParseStream},
 };
 
@@ -87,7 +87,8 @@ impl Container {
 pub struct Own {
   pub name: Name,
   pub ty: Type,
-  pub was: Vec<Name>,
+  /// Each with what stands behind the word now.
+  pub was: Vec<(Name, String)>,
   pub default: Option<Without>,
   pub main: bool,
   pub needs: Vec<(Name, bool)>,
@@ -119,7 +120,7 @@ pub struct Body {
 #[derive(Default)]
 pub struct Words {
   name: Option<Name>,
-  was: Vec<Name>,
+  was: Vec<(Name, Option<LitStr>)>,
   default: Option<Without>,
   main: Option<()>,
   needs: Vec<(Name, bool)>,
@@ -170,7 +171,7 @@ impl Words {
     self.seen.push(word.clone());
     match word.text.as_str() {
       "name" => input::once(&mut self.name, word, input::value(input, Name::parse)?),
-      "was" => input::list(input, &mut self.was, Name::parse),
+      "was" => input::list(input, &mut self.was, input::earlier),
       "default" => input::once(&mut self.default, word, input::default(input)?),
       "main" => input::once(&mut self.main, word, ()),
       "needs" => input::list(input, &mut self.needs, input::needed),
@@ -264,11 +265,16 @@ impl Words {
     }
   }
 
-  pub fn own(self, name: Name, ty: Type, doc: String) -> Own {
-    Own {
-      name: self.name.unwrap_or(name),
+  pub fn own(self, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
+    let name = self.name.unwrap_or(name);
+    let was = self.was.into_iter().map(|(old, now)| {
+      let rest = now.map(|now| behind(&name.text, &now)).transpose()?;
+      Ok((old, rest.unwrap_or_default()))
+    });
+    Ok(Own {
+      was: collect(was)?,
+      name,
       ty,
-      was: self.was,
       default: self.default,
       main: self.main.is_some(),
       needs: self.needs,
@@ -278,6 +284,18 @@ impl Words {
       no_eq: self.no_eq.is_some(),
       no_empty: self.no_empty.is_some(),
       doc,
+    })
+  }
+}
+
+/// What stands behind the word in `word(..)`. The user of a layer may have another name for it.
+fn behind(word: &str, form: &LitStr) -> syn::Result<String> {
+  let text = form.value();
+  match text.strip_prefix(word) {
+    Some(rest) if rest.trim_start().starts_with(['(', '=']) => Ok(rest.to_owned()),
+    _ => {
+      let text = format!("this is a form of the word itself, such as `{word}(..)`");
+      Err(syn::Error::new(form.span(), text))
     }
   }
 }
@@ -309,7 +327,7 @@ impl Body {
     let ident = field.ident.clone().expect("the fields have names");
     let (name, ty) = (Name::of(&ident), field.ty.clone());
     if words.flatten.is_none() {
-      return Ok((ident, Ok(words.own(name, ty, doc(&field.attrs)))));
+      return Ok((ident, Ok(words.own(name, ty, doc(&field.attrs))?)));
     }
     Ok((ident, Err(words.flat(of, name, ty)?)))
   }

@@ -37,7 +37,7 @@ const NEEDY: Table = Table {
 const SEQ: Table = Table {
   of: "Seq",
   own: &[Entry {
-    was: &["vec", "members"],
+    was: &[("vec", ""), ("members", "")],
     ..Entry::of::<Flag>("seq")
   }],
   ..Table::EMPTY

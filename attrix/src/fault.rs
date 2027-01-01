@@ -39,7 +39,7 @@ pub enum Kind {
   Renamed {
     /// The earlier name.
     old: String,
-    /// The name now.
+    /// What is written now: the name, or a form of the word.
     new: String,
   },
   /// The word needs a feature that is off.

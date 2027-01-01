@@ -34,8 +34,11 @@ impl Container {
       some.extend(quote!(required: false,));
     }
     if !own.was.is_empty() {
-      let was = texts(&own.was);
-      some.extend(quote!(was: #was,));
+      let was = own.was.iter().map(|(old, rest)| {
+        let old = &old.text;
+        quote!((#old, #rest))
+      });
+      some.extend(quote!(was: &[#(#was),*],));
     }
     if own.no_eq {
       some.extend(quote!(no_eq: true,));

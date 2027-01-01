@@ -35,6 +35,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// |---|---|
 /// | `name = type` | another name |
 /// | `was(a, b)` | names of earlier versions, which are refused with "`a` is now `x`" |
+/// | `was(a = "x(b)")` | the same with the form that stands for it now: "`a` is now `x(b)`" |
 /// | `default`, `default = value`, `default = "path::to::f"` | the value if the word is not written |
 /// | `main` | `word = value` of the whole struct sets this field |
 /// | `needs(a, b = true)` | the word needs those, and `b` not as `b = false` |

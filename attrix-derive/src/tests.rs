@@ -46,6 +46,8 @@ fn words_that_it_does_not_take() {
         e: A,
         #[attrix(default = "two words")]
         f: Flag,
+        #[attrix(was(h = "x(y)"))]
+        g: Flag,
       }
     }),
     [
@@ -55,6 +57,7 @@ fn words_that_it_does_not_take() {
       "only `= true` can be asked for; for a word that must not be there, use `not_with`",
       "`A` cannot be flattened into itself",
       "a quoted value is a path; for text, write an expression such as `String::from(\"..\")`",
+      "this is a form of the word itself, such as `g(..)`",
     ]
   );
   assert_eq!(

@@ -53,8 +53,9 @@ pub struct Entry {
   pub name: &'static str,
   pub forms: Forms,
   pub required: bool,
-  /// Names of earlier versions.
-  pub was: &'static [&'static str],
+  /// Names of earlier versions, each with what the user writes now behind the word: `(seq)` for
+  /// what is now `word(seq)`. It is empty for the word alone.
+  pub was: &'static [(&'static str, &'static str)],
   pub feature: Option<Feature>,
   /// The user does not write `word = ..`, which the type could read.
   pub no_eq: bool,
@@ -283,15 +284,21 @@ impl Table {
     all
   }
 
-  /// What the user writes now for a name of an earlier version.
-  pub(crate) fn now(&self, old: &str, context: Option<&str>) -> Option<&'static str> {
-    let own = |own: &&Entry| own.was.contains(&old) && own.is_in(context);
-    if let Some(own) = self.own.iter().find(own) {
-      return Some(own.name);
+  /// What the user writes now for a name of an earlier version: the word, and what is behind it.
+  pub(crate) fn now(
+    &self,
+    old: &str,
+    context: Option<&str>,
+  ) -> Option<(&'static str, &'static str)> {
+    for own in self.own.iter().filter(|own| own.is_in(context)) {
+      if let Some((_, rest)) = own.was.iter().find(|(was, _)| *was == old) {
+        return Some((own.name, rest));
+      }
     }
     self.groups.iter().find_map(|group| {
-      let now = group.table.now(old, group.context_in(context))?;
-      (group.shows(now) && !group.hide.contains(&old)).then(|| group.outer(now))
+      let (now, rest) = group.table.now(old, group.context_in(context))?;
+      let is_there = group.shows(now) && !group.hide.contains(&old);
+      is_there.then(|| (group.outer(now), rest))
     })
   }
 

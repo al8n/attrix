@@ -89,7 +89,7 @@ fn variant(of: &Container, variant: &Variant) -> syn::Result<Read> {
     }
     _ => (parse_quote!(#krate::Flag), Shape::Unit),
   };
-  Ok(Read::Own(words.own(name, ty, doc(&variant.attrs)), shape))
+  Ok(Read::Own(words.own(name, ty, doc(&variant.attrs))?, shape))
 }
 
 /// `OkOrElse` is `ok_or_else`, and `HTTPServer` is `http_server`.

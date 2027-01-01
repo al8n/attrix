@@ -132,6 +132,16 @@ pub fn other(input: ParseStream<'_>) -> syn::Result<(Type, String)> {
   Ok((input.parse()?, value(input, text)?))
 }
 
+/// `old` or `old = "now"`
+pub fn earlier(input: ParseStream<'_>) -> syn::Result<(Name, Option<LitStr>)> {
+  let old = input.parse()?;
+  let now = match input.peek(Token![=]) {
+    true => Some(value(input, LitStr::parse)?),
+    false => None,
+  };
+  Ok((old, now))
+}
+
 /// `own = new`
 pub fn renamed(input: ParseStream<'_>) -> syn::Result<(Name, Name)> {
   Ok((input.parse()?, value(input, Name::parse)?))

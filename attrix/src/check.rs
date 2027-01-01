@@ -327,7 +327,7 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
     all.add(
       table,
       Name {
-        name: own.was[i],
+        name: own.was[i].0,
         from: None,
         required: false,
         only,
