@@ -7,7 +7,7 @@ use proc_macro2::Span;
 use crate::{
   fault::{Fault, Kind, Part},
   place::{Place, State},
-  table::{Entry, Group, Table},
+  table::{Entry, Group, Step, Table},
 };
 
 /// The levels of parentheses that an attribute may have, its own included.
@@ -488,6 +488,28 @@ impl Cx {
     };
     let old = (self.context, self.contexts);
     (self.context, self.contexts) = (context, group.table.contexts);
+    let result = run(self);
+    (self.context, self.contexts) = old;
+    result
+  }
+
+  /// Runs for what stands in the parentheses of a word, in the context that the word's group is
+  /// read in.
+  pub(crate) fn below<R>(
+    &mut self,
+    table: &'static Table,
+    word: &str,
+    run: impl FnOnce(&mut Self) -> R,
+  ) -> R {
+    let (mut table, mut word) = (table, word);
+    let old = (self.context, self.contexts);
+    while let Some(Step::Group(index, name)) = table.step(word, Some(self.context)) {
+      let group = &table.groups[index];
+      if let Some(context) = group.context {
+        (self.context, self.contexts) = (context, group.table.contexts);
+      }
+      (table, word) = (group.table, name);
+    }
     let result = run(self);
     (self.context, self.contexts) = old;
     result

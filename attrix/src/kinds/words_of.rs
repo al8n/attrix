@@ -161,7 +161,7 @@ impl Paths {
     };
     let path = [around, &[ident]].concat();
     if !input.peek(token::Paren) {
-      if !self.same && self.words.contains(&path) {
+      if !self.same && has(&self.words, &path) {
         return cx.fault(place, Part::Word, Kind::Twice { word });
       }
       return self.words.push(path);
@@ -180,7 +180,7 @@ impl Paths {
       return cx.fault(place, Part::Value, Kind::nothing_in(&word));
     }
     cx.open(&word, place.clone());
-    self.level(inside(), &path, &content, cx);
+    cx.below(table, &word, |cx| self.level(inside(), &path, &content, cx));
     cx.close();
   }
 }
@@ -235,7 +235,7 @@ impl<G: Words> Value for WordsOf<G> {
     for (i, path) in self.words.iter().enumerate() {
       if !is_there(table_of::<G>(), path, cx) {
         write::unwritten(cx.spell(name), cx);
-      } else if !out.same && self.words[..i].contains(path) {
+      } else if !out.same && has(&self.words[..i], path) {
         let word = tokens(&[path]).to_string();
         write::fault(Kind::Twice { word }, cx);
       }
@@ -252,17 +252,27 @@ impl<G: Words> Value for WordsOf<G> {
   }
 }
 
+/// Whether the same words are there. `r#type` is `type`.
+fn has(paths: &[Vec<Ident>], path: &[Ident]) -> bool {
+  let is_it = |other: &Vec<Ident>| {
+    let same = |(a, b): (&Ident, &Ident)| a.unraw() == b.unraw();
+    other.len() == path.len() && other.iter().zip(path).all(same)
+  };
+  paths.iter().any(is_it)
+}
+
 /// Whether the words lead from one to the next.
-fn is_there(table: &Table, path: &[Ident], cx: &Cx) -> bool {
+fn is_there(table: &'static Table, path: &[Ident], cx: &mut Cx) -> bool {
   let Some((first, rest)) = path.split_first() else {
     return false;
   };
-  match near::entry(table, &first.unraw().to_string(), cx) {
+  let word = first.unraw().to_string();
+  match near::entry(table, &word, cx) {
     Err(_) => false,
     Ok(_) if rest.is_empty() => true,
     Ok(entry) => entry
       .inside
-      .is_some_and(|inside| is_there(inside(), rest, cx)),
+      .is_some_and(|inside| cx.below(table, &word, |cx| is_there(inside(), rest, cx))),
   }
 }
 
