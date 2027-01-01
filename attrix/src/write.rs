@@ -7,9 +7,10 @@ use syn::parse::{ParseStream, Parser};
 use crate::{
   cx::Cx,
   fault::{Kind, Part},
+  group::table_of,
   read::{Value, Words},
   reader,
-  table::{Entry, Forms, Group},
+  table::{Entry, Forms, Group, Link, Table},
 };
 
 /// What is written after a word.
@@ -25,6 +26,8 @@ enum Tail {
 struct Item {
   name: &'static str,
   tail: Tail,
+  /// It equals the default, so it is written only if another word needs it.
+  left_out: bool,
 }
 
 impl Item {
@@ -46,31 +49,53 @@ impl Item {
 #[derive(Debug, Default)]
 pub struct Writer {
   items: Vec<Item>,
+  /// The only word that is asked for, as the user writes it.
+  only: Option<&'static str>,
 }
 
 impl Writer {
   /// `name`
   pub fn alone(&mut self, name: &'static str) {
-    self.items.push(Item {
-      name,
-      tail: Tail::Alone,
-    });
+    self.push(name, Tail::Alone);
   }
 
   /// `name = value`
   pub fn eq(&mut self, name: &'static str, value: TokenStream) {
-    self.items.push(Item {
-      name,
-      tail: Tail::Eq(value),
-    });
+    self.push(name, Tail::Eq(value));
   }
 
   /// `name(all)`
   pub fn paren(&mut self, name: &'static str, all: TokenStream) {
+    self.push(name, Tail::Paren(all));
+  }
+
+  fn push(&mut self, name: &'static str, tail: Tail) {
     self.items.push(Item {
       name,
-      tail: Tail::Paren(all),
+      tail,
+      left_out: false,
     });
+  }
+
+  fn extend(&mut self, name: &'static str, word: Self, left_out: bool) {
+    let items = word.items.into_iter();
+    self.items.extend(items.map(|item| Item {
+      name,
+      left_out,
+      ..item
+    }));
+  }
+
+  /// How many words are written so far.
+  fn count(&self) -> usize {
+    self.items.iter().filter(|item| !item.left_out).count()
+  }
+
+  /// Leaves out what equals its default, but for what a word that is there needs.
+  fn settle(mut self, table: &'static Table) -> Self {
+    while put_back(table, &mut Vec::new(), &mut self.items) {}
+    self.items.retain(|item| !item.left_out);
+    self
   }
 
   fn tokens(&self) -> TokenStream {
@@ -98,6 +123,50 @@ impl Writer {
   }
 }
 
+/// One step of it: what the rules of a table and of its groups ask for.
+fn put_back(table: &'static Table, views: &mut Vec<&'static Group>, items: &mut [Item]) -> bool {
+  let mut found = false;
+  let needs = |link| matches!(link, Link::Needs | Link::NeedsOn);
+  for rule in table.rules.iter().filter(|rule| needs(rule.link)) {
+    let there = match spelled(rule.word, views) {
+      Some(word) => items.iter().any(|item| item.name == word && !item.left_out),
+      // A layer gives it.
+      None => true,
+    };
+    if !there {
+      continue;
+    }
+    let others: Vec<_> = rule
+      .others
+      .iter()
+      .filter_map(|other| spelled(other, views))
+      .collect();
+    for item in items.iter_mut() {
+      if item.left_out && others.contains(&item.name) {
+        item.left_out = false;
+        found = true;
+      }
+    }
+  }
+  for group in table.groups {
+    views.push(group);
+    found |= put_back(group.table, views, items);
+    views.pop();
+  }
+  found
+}
+
+/// What the user writes for a word of the innermost group. `None` if a layer fixes it.
+fn spelled(own: &'static str, views: &[&'static Group]) -> Option<&'static str> {
+  views
+    .iter()
+    .rev()
+    .try_fold(own, |name, group| match group.fixed(name) {
+      Some(_) => None,
+      None => Some(group.outer(name)),
+    })
+}
+
 /// Writes a group as the tokens that stand between the parentheses of `name(..)`, in the shortest
 /// form.
 ///
@@ -120,7 +189,7 @@ pub fn write_group<G: Words>(name: &str, group: &G, cx: &mut Cx) -> TokenStream 
   let mut out = Writer::default();
   group.words_write(&mut out, cx);
   cx.close();
-  out.tokens()
+  out.settle(table_of::<G>()).tokens()
 }
 
 /// Writes one word of a group. What equals the default is left out.
@@ -131,17 +200,26 @@ pub fn word<V: Value>(
   out: &mut Writer,
   cx: &mut Cx,
 ) {
-  let written = one(entry.name, value, cx);
-  if let Some(default) = default {
-    let without = cx.unheard(|cx| one(entry.name, default, cx));
-    if written.same(&without) {
-      return;
-    }
-    if written.items.is_empty() {
-      return unwritten(cx.spell(entry.name), cx);
-    }
+  if out.only.is_some_and(|only| only != cx.spell(entry.name)) {
+    return;
   }
+  let written = one(entry.name, value, cx);
+  let without = default.map(|default| cx.unheard(|cx| one(entry.name, default, cx)));
+  let left_out = without
+    .as_ref()
+    .is_some_and(|without| written.same(without));
   if written.items.is_empty() {
+    if without.is_some() && !left_out {
+      unwritten(cx.spell(entry.name), cx);
+    }
+    return;
+  }
+  if left_out {
+    let is_here = entry.off().is_none() && entry.is_in(Some(cx.context()));
+    let name = cx.unheard(|cx| visible(entry.name, cx));
+    if let Some(name) = name.filter(|_| is_here) {
+      out.extend(name, written, true);
+    }
     return;
   }
   let Some(name) = visible(entry.name, cx) else {
@@ -160,9 +238,7 @@ pub fn word<V: Value>(
       at: cx.contexts_of(entry),
     }
   } else {
-    return out
-      .items
-      .extend(written.items.into_iter().map(|item| Item { name, ..item }));
+    return out.extend(name, written, false);
   };
   fault(kind, cx);
 }
@@ -208,7 +284,7 @@ fn visible(own: &'static str, cx: &mut Cx) -> Option<&'static str> {
 pub fn group<G: Words>(group: &'static Group, value: &G, out: &mut Writer, cx: &mut Cx) {
   let before = cx.faults().len();
   cx.through(group, |cx| value.words_write(out, cx));
-  if !group.fix.is_empty() && cx.faults().len() == before {
+  if out.only.is_none() && !group.fix.is_empty() && cx.faults().len() == before {
     check_fixed(group, value, cx);
   }
 }
@@ -223,10 +299,11 @@ fn check_fixed<G: Words>(group: &'static Group, value: &G, cx: &mut Cx) {
     .filter(|item| group.fixed(item.name).is_none());
   let seen = Writer {
     items: seen.cloned().collect(),
+    ..Writer::default()
   }
   .tokens();
   let mut again = None;
-  let fault_of_it = cx.caught(|cx| {
+  let read = |cx: &mut Cx| {
     let here = cx.here();
     cx.open("", here);
     let mut draft = G::Draft::default();
@@ -240,7 +317,8 @@ fn check_fixed<G: Words>(group: &'static Group, value: &G, cx: &mut Cx) {
     let _ = parser.parse2(seen);
     again = crate::group::finish_group(group, draft, cx).map(|value: G| level(&value, cx));
     cx.close();
-  });
+  };
+  let fault_of_it = cx.caught(|cx| cx.apart(read));
   let again = again.filter(|_| fault_of_it.is_none());
   if again.as_ref().is_some_and(|again| again.same(&all)) {
     return;
@@ -258,12 +336,15 @@ fn check_fixed<G: Words>(group: &'static Group, value: &G, cx: &mut Cx) {
 
 /// The words of a group by its own names.
 fn level<G: Words>(value: &G, cx: &mut Cx) -> Writer {
+  into(value, Writer::default(), cx)
+}
+
+fn into<G: Words>(value: &G, mut out: Writer, cx: &mut Cx) -> Writer {
   let here = cx.here();
   cx.open("", here);
-  let mut out = Writer::default();
   value.words_write(&mut out, cx);
   cx.close();
-  out
+  out.settle(table_of::<G>())
 }
 
 /// Writes a group that is the value of a word.
@@ -273,12 +354,14 @@ pub fn nested<G: Words + Value>(name: &'static str, value: &G, out: &mut Writer,
   let mut inner = Writer::default();
   value.words_write(&mut inner, cx);
   cx.close();
+  let inner = inner.settle(table_of::<G>());
   match &inner.items[..] {
     [] if G::FORMS.has(Forms::ALONE) => out.alone(name),
     [
       Item {
         name: main,
         tail: Tail::Eq(value),
+        ..
       },
     ] if G::FORMS.has(Forms::EQ) && G::MAIN == Some(*main) => {
       out.eq(name, value.clone());
@@ -294,9 +377,9 @@ pub(crate) fn some(
   cx: &mut Cx,
   write: impl FnOnce(&mut Writer, &mut Cx),
 ) {
-  let before = (out.items.len(), cx.faults().len());
+  let before = (out.count(), cx.faults().len());
   write(out, cx);
-  if before == (out.items.len(), cx.faults().len()) {
+  if before == (out.count(), cx.faults().len()) {
     unwritten(word, cx);
   }
 }
@@ -348,7 +431,12 @@ pub(crate) fn entry<V: Value>(name: &'static str, value: &V, cx: &mut Cx) -> Opt
 }
 
 /// The word `key` of a group as it is written. `None` if it is not.
-pub(crate) fn key<G: Words>(key: Option<&str>, value: &G, cx: &mut Cx) -> Option<String> {
-  let words = cx.unheard(|cx| level(value, cx)).of(key?);
+pub(crate) fn key<G: Words>(value: &G, cx: &mut Cx) -> Option<String> {
+  let key = G::TABLE.key?;
+  let only = Writer {
+    only: Some(key),
+    ..Writer::default()
+  };
+  let words = cx.unheard(|cx| into(value, only, cx)).of(key);
   words.into_iter().next()
 }

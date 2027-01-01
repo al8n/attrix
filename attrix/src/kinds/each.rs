@@ -58,7 +58,7 @@ impl<G: Words + Value> Value for Each<G> {
       let Some(value) = G::value_finish(one, name, cx) else {
         continue;
       };
-      keys.push(write::key(G::TABLE.key, &value, cx));
+      keys.push(write::key(&value, cx));
       if let Some(word) = same_key(&keys, all.len()).cloned() {
         let place = state.at().cloned().unwrap_or_else(|| cx.here());
         cx.fault(&place, Part::Value, Kind::Twice { word });
@@ -71,7 +71,7 @@ impl<G: Words + Value> Value for Each<G> {
   fn value_write(&self, name: &'static str, out: &mut Writer, cx: &mut Cx) {
     let mut keys = Vec::new();
     for (i, one) in self.0.iter().enumerate() {
-      keys.push(write::key(G::TABLE.key, one, cx));
+      keys.push(write::key(one, cx));
       if let Some(word) = same_key(&keys, i).cloned() {
         let here = cx.here();
         cx.fault(&here, Part::Value, Kind::Twice { word });

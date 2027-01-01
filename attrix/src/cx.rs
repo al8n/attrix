@@ -185,6 +185,15 @@ impl Cx {
     result
   }
 
+  /// Runs something that reads words which the user did not write, and then forgets where they
+  /// stood: their places are those of other words.
+  pub(crate) fn apart<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+    let written = std::mem::take(&mut self.written);
+    let result = run(self);
+    self.written = written;
+    result
+  }
+
   /// Runs, and takes the first fault of it out.
   pub(crate) fn caught(&mut self, run: impl FnOnce(&mut Self)) -> Option<Fault> {
     let before = std::mem::take(&mut self.faults);
