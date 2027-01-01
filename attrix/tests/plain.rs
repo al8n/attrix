@@ -67,9 +67,13 @@ fn of_syn() {
   same::<syn::TypeParamBound>("v = Clone");
   same::<syn::TypeTuple>("v = (u8 , u8)");
   same::<syn::TypeReference>("v = & 'a str");
-  same::<syn::WhereClause>("v = where T : Clone , U : Copy");
+  // Without the quotes, `w` would be one of the bounds.
+  let bounds = read::<Two<syn::WhereClause>>("v = \"where T: Clone\", w").expect("right");
+  let text = "v = \"where T : Clone\" , w";
+  assert_eq!(write(&bounds).as_deref(), Ok(text));
+  assert!(read::<Two<syn::WhereClause>>(text).is_ok());
   let quoted = read::<One<syn::WhereClause>>("v = \"where T: Clone\"").expect("right");
-  assert_eq!(write(&quoted).as_deref(), Ok("v = where T : Clone"));
+  assert_eq!(write(&quoted).as_deref(), Ok("v = \"where T : Clone\""));
 }
 
 #[test]
@@ -113,4 +117,12 @@ struct Point {
 fn a_list_of_groups() {
   let list = read::<One<List<Point>>>("v(1, 2)").expect("right");
   assert_eq!(write(&list).as_deref(), Ok("v (1 , 2)"));
+}
+
+#[test]
+fn a_character_with_a_suffix_lacks_a_comma() {
+  let missing = ["a comma is missing before `w`"];
+  assert_eq!(faults::<Two<char>>("v = ':'w"), missing);
+  assert_eq!(faults::<Two<syn::LitChar>>("v = ':'w"), missing);
+  assert_eq!(faults::<Two<syn::LitByteStr>>("v = b\"a\"w"), missing);
 }

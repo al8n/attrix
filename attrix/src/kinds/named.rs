@@ -120,7 +120,14 @@ impl<V: Value> Rest for Named<V> {
     }
     draft.seen.push(name);
     let mut value = V::Draft::default();
-    V::value_read(&mut value, word, cx);
+    V::value_read(
+      &mut value,
+      Word {
+        ident: None,
+        ..word
+      },
+      cx,
+    );
     // It has been read, so the name is in no text.
     if let Some(value) = V::value_finish(value, "", cx) {
       draft.list.push((ident, value));

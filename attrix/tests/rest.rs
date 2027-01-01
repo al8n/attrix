@@ -179,3 +179,38 @@ fn a_rest_of_groups_and_one_with_a_default() {
   let fault = "the value of `map` cannot be written";
   assert_eq!(write(&value), Err(vec![fault.into()]));
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Node {
+  #[attrix(main)]
+  value: Option<u32>,
+  need: Option<Need>,
+  #[attrix(rest)]
+  children: Named<Node>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Need {
+  n: u32,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Needs {
+  flags: Named<Need>,
+}
+
+#[test]
+fn a_name_of_the_users_sets_the_main_word() {
+  let text = "a = 1 , b (value = 2 , c = 3)";
+  let node = read::<Node>(text).expect("right");
+  assert_eq!(node.children.0[0].1.value, Some(1));
+  assert_eq!(write(&node).as_deref(), Ok(text));
+}
+
+#[test]
+fn a_group_under_a_name_is_named_once() {
+  let missing = "`n` is missing in `#[x(flags(READ(..)))]`";
+  assert_eq!(faults::<Needs>("flags(READ())"), [missing]);
+  let missing = "`n` is missing in `#[x(a(need(..)))]`";
+  assert_eq!(faults::<Node>("a(need())"), [missing]);
+}

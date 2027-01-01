@@ -6,7 +6,10 @@ use proc_macro2::{Literal, TokenStream};
 use quote::{ToTokens, quote};
 use syn::{Lit, LitBool, LitChar, Token, parse::ParseStream};
 
-use crate::{kind, kinds::text::Text};
+use crate::{
+  kind,
+  kinds::text::{Text, no_suffix},
+};
 
 // `x = true`. For a word that is on or off by standing there, take `Flag` or `Switch`.
 kind!(
@@ -16,7 +19,10 @@ kind!(
 );
 kind!(
   char,
-  |input| input.parse().map(|lit: LitChar| lit.value()),
+  |input| {
+    let lit: LitChar = input.parse()?;
+    no_suffix(lit.suffix(), lit.span()).map(|()| lit.value())
+  },
   |value| value.to_token_stream()
 );
 // What `Text` reads, without its span.

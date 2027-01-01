@@ -9,7 +9,10 @@ use syn::{
   parse::{Parse, ParseStream},
 };
 
-use crate::{kind, kinds::text::whole};
+use crate::{
+  kind,
+  kinds::text::{no_suffix, whole},
+};
 
 /// Reads with `read`, from the input or from the string literal that stands there.
 ///
@@ -71,7 +74,8 @@ kind!(
 kind!(
   WhereClause,
   |input| bare_or_quoted(input, WhereClause::parse),
-  |bounds| bounds.to_token_stream()
+  // Bare, it would take the next word as one of its bounds.
+  |bounds| bounds.to_token_stream().to_string().to_token_stream()
 );
 kind!(
   TypeParamBound,
@@ -101,6 +105,21 @@ macro_rules! as_written {
 }
 
 as_written!(Expr ExprArray ExprClosure ExprPath ExprRange Meta);
-as_written!(Lit LitBool LitByte LitByteStr LitCStr LitChar LitFloat LitInt);
+as_written!(Lit LitBool LitFloat LitInt);
+
+macro_rules! literals {
+  ($($ty:ident)*) => {$(
+    kind!(
+      $ty,
+      |input| {
+        let lit: $ty = input.parse()?;
+        no_suffix(lit.suffix(), lit.span()).map(|()| lit)
+      },
+      |lit| lit.to_token_stream()
+    );
+  )*};
+}
+
+literals!(LitByte LitByteStr LitCStr LitChar);
 kind!(LitStr, |input| whole(input.parse()?), |text| text
   .to_token_stream());

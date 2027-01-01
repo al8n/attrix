@@ -190,17 +190,21 @@ fn go_on(input: ParseStream<'_>, start: ParseStream<'_>) {
   }
 }
 
-/// Whether one of the entries begins with `word`.
-pub(crate) fn has_word(input: ParseStream<'_>, word: &str) -> bool {
+/// The entry that begins with `word`, as it is written.
+pub(crate) fn written(input: ParseStream<'_>, word: &str) -> Option<String> {
   let mut at = input.cursor();
   loop {
+    let end = behind(at);
     if at.ident().is_some_and(|(there, _)| there.unraw() == word) {
-      return true;
+      let mut all = TokenStream::new();
+      while at != end {
+        let (token, next) = at.token_tree()?;
+        all.extend([token]);
+        at = next;
+      }
+      return Some(all.to_string());
     }
-    match behind(at).punct() {
-      Some((_, next)) => at = next,
-      None => return false,
-    }
+    (_, at) = end.punct()?;
   }
 }
 

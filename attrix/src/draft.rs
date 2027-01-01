@@ -143,11 +143,18 @@ impl<D: Default + Clone> Nested<D> {
     if self.is_wrong {
       return None;
     }
-    let place = self.state.at().cloned().unwrap_or_else(|| cx.here());
-    cx.open(&self.written, place);
-    cx.also(self.joined);
+    let here = cx.here();
+    // What is finished as soon as it is read still stands in its own parentheses.
+    let is_inside = self.state.at() == Some(&here);
+    if !is_inside {
+      let place = self.state.at().cloned().unwrap_or(here);
+      cx.open(&self.written, place);
+      cx.also(self.joined);
+    }
     let value = cx.inside(&G::TABLE, |cx| G::words_finish(self.draft, cx));
-    cx.close();
+    if !is_inside {
+      cx.close();
+    }
     value
   }
 }

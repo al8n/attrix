@@ -6,7 +6,7 @@ mod common;
 
 use std::ops::Range;
 
-use attrix::{Arg, Attrix, Flag, List, Switch, syn};
+use attrix::{Arg, Attrix, Each, Flag, List, Switch, syn};
 use common::*;
 use quote::quote;
 use syn::parse::ParseStream;
@@ -290,4 +290,29 @@ struct Args {
 fn a_function_gets_what_may_be_left_out() {
   assert!(!read::<Args>("").expect("right").is_given);
   assert!(read::<Args>("is_given = 3").expect("right").is_given);
+}
+
+#[derive(Attrix, Clone, Debug)]
+#[attrix(key = id)]
+struct Keyed {
+  #[attrix(main, map(type = u32, fn = u64::from))]
+  id: u64,
+  loud: Flag,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct AllKeyed {
+  item: Each<Keyed>,
+}
+
+#[test]
+fn a_key_without_a_written_form() {
+  assert!(read::<AllKeyed>("item(id = 1), item = 2, item(loud, id = 3)").is_ok());
+  for text in ["item(id = 1), item(loud, id = 1)", "item(id = 1), item = 1"] {
+    assert_eq!(
+      faults::<AllKeyed>(text),
+      ["`id = 1` is given twice"],
+      "{text}"
+    );
+  }
 }
