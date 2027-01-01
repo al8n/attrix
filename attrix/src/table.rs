@@ -202,23 +202,25 @@ impl Table {
 
   /// Finds whose the word is. A context of `None` stands for any.
   pub fn step<'a>(&self, name: &'a str, context: Option<&str>) -> Option<Step<'a>> {
+    self.find(name, context).map(|(step, _)| step)
+  }
+
+  /// Both answers, so that the way down through the groups is gone once.
+  fn find<'a>(&self, name: &'a str, context: Option<&str>) -> Option<(Step<'a>, &'static Entry)> {
     let own = |own: &Entry| own.name == name && own.is_in(context);
     if let Some(own) = self.own.iter().position(own) {
-      return Some(Step::Own(own));
+      return Some((Step::Own(own), &self.own[own]));
     }
     self.groups.iter().enumerate().find_map(|(i, group)| {
       let name = group.inner(name)?;
-      let there = group.table.entry(name, context).is_some();
-      there.then_some(Step::Group(i, name))
+      let (_, entry) = group.table.find(name, context)?;
+      Some((Step::Group(i, name), entry))
     })
   }
 
   /// The entry of a word, by the name that the user writes.
   pub(crate) fn entry(&self, name: &str, context: Option<&str>) -> Option<&'static Entry> {
-    match self.step(name, context)? {
-      Step::Own(own) => Some(&self.own[own]),
-      Step::Group(group, name) => self.groups[group].table.entry(name, context),
-    }
+    self.find(name, context).map(|(_, entry)| entry)
   }
 
   /// Every word that a user may write, in order.

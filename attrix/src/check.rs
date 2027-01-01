@@ -466,6 +466,14 @@ const fn add_rules(all: &mut All, table: &Table) {
   while i < table.rules.len() {
     let rule = &table.rules[i];
     i += 1;
+    if !all.word(rule.word) {
+      Text::new()
+        .tick(table.of)
+        .push(" has a rule of the word ")
+        .tick(rule.word)
+        .push(", which is no word of it")
+        .panic();
+    }
     let mut j = 0;
     while j < rule.others.len() {
       let other = rule.others[j];

@@ -323,6 +323,19 @@ fn a_rule_or_a_key_that_names_no_word() {
     rule,
     "`View`: a rule of the word `skip` names `vs`, which is no word of it"
   );
+  const GHOST: &[Rule] = &[Rule {
+    word: "ghost",
+    link: Link::Needs,
+    others: &["skip"],
+  }];
+  let ghost = refused(Table {
+    rules: GHOST,
+    ..VIEW
+  });
+  assert_eq!(
+    ghost,
+    "`View` has a rule of the word `ghost`, which is no word of it"
+  );
   let key = refused(Table {
     key: Some("nam"),
     ..VIEW

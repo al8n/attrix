@@ -104,6 +104,27 @@ fn a_word_whose_feature_is_off() {
   );
 }
 
+group! {
+  Short { ty: Option<Ty> }
+  main: Some(("type", <Option<Ty> as attrix::Value>::FORMS)),
+  own: &[Entry {
+    feature: Some(Feature { name: "types", of: "the library", on: false }),
+    ..Entry::of::<Option<Ty>>("type")
+  }],
+}
+group! {
+  From { from: Option<Short> }
+  main: None,
+  own: &[Entry::of::<Option<Short>>("from")],
+}
+
+#[test]
+fn a_short_form_whose_feature_is_off() {
+  let text = "`type` needs the feature `types` of the library";
+  assert_eq!(faults::<From>("from(type = U)"), [text]);
+  assert_eq!(faults::<From>("from = U"), [text]);
+}
+
 #[test]
 fn a_context_that_the_group_does_not_name() {
   assert_eq!(
@@ -210,4 +231,21 @@ fn a_long_list_is_not_printed() {
     faults::<List<true>>("zzzz"),
     ["unknown word `zzzz` in `#[x(..)]`"]
   );
+}
+
+#[test]
+fn a_word_under_many_groups_is_found_at_once() {
+  let mut table: &'static Table = &Short::TABLE;
+  for _ in 0..60 {
+    let group = Group {
+      table,
+      ..Group::of::<Short>("below")
+    };
+    let groups = Box::leak(Box::new([group]));
+    table = Box::leak(Box::new(Table {
+      groups,
+      ..Table::EMPTY
+    }));
+  }
+  assert!(table.step("type", None).is_some());
 }

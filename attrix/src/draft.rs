@@ -3,6 +3,7 @@
 use crate::{
   cx::Cx,
   fault::{Kind, Part},
+  near,
   place::State,
   read::{Form, Word, Words},
   reader,
@@ -103,7 +104,10 @@ impl<D: Default + Clone> Nested<D> {
           G::words_read(draft, word, cx)
         });
       }
-      (Form::Eq(_), Some(main)) => G::words_read(draft, word.named(main), cx),
+      (Form::Eq(_), Some(main)) => match near::entry(&G::TABLE, main, cx) {
+        Ok(_) => G::words_read(draft, word.named(main), cx),
+        Err(kind) => cx.fault(&word.place(cx), Part::Word, kind),
+      },
       // The table gives no `=` to a group without a main word.
       (Form::Eq(_), None) | (Form::Alone, _) => {}
     }
