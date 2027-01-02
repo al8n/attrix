@@ -12,7 +12,13 @@ use syn::{
 };
 
 #[derive(Attrix, Debug)]
-#[attrix(name = view, on = DeriveInput, shapes(struct(named, unit), enum), context = on_type)]
+#[attrix(
+  name = view,
+  on = DeriveInput,
+  no_runtime,
+  shapes(struct(named, unit), enum),
+  context = on_type
+)]
 struct Input {
   #[attrix(item)]
   ident: Ident,
@@ -155,7 +161,7 @@ fn all_faults_come_at_once_in_the_order_of_the_source() {
 
 /// A kind reads its parentheses itself, and `syn` alone sees what it leaves in them.
 #[derive(Attrix)]
-#[attrix(name = view, on = syn::Field)]
+#[attrix(name = view, on = syn::Field, no_runtime)]
 struct Typed {
   ty: Option<Type>,
 }
@@ -163,7 +169,7 @@ struct Typed {
 #[test]
 fn a_fault_hides_none_of_another_item() {
   #[derive(Attrix)]
-  #[attrix(name = view, on = DeriveInput)]
+  #[attrix(name = view, on = DeriveInput, no_runtime)]
   struct Outer {
     #[attrix(item)]
     fields: Fields<Typed>,
@@ -214,7 +220,7 @@ struct Serde {
 }
 
 #[derive(Attrix, Debug)]
-#[attrix(name = view, on = DeriveInput, context = on_type)]
+#[attrix(name = view, on = DeriveInput, no_runtime, context = on_type)]
 struct Flat {
   #[attrix(flatten)]
   words: TypeWords,
@@ -233,7 +239,7 @@ fn a_flattened_group_names_the_places() {
 
 /// It has no words, and says whose the words are.
 #[derive(Attrix)]
-#[attrix(name = view, on = syn::Field, elsewhere(Serde = "another macro"))]
+#[attrix(name = view, on = syn::Field, no_runtime, elsewhere(Serde = "another macro"))]
 struct Plain {
   #[attrix(item)]
   ty: Type,
@@ -270,6 +276,7 @@ fn shapes() {
   #[attrix(
     name = view,
     on = DeriveInput,
+    no_runtime,
     shapes(enum(newtype, unit, not_empty), subject = "`View`", note = "write a struct"),
   )]
   struct Enum {
@@ -312,7 +319,7 @@ fn shapes() {
 
   // The others are read all the same.
   #[derive(Attrix, Debug)]
-  #[attrix(name = view, on = DeriveInput, shapes(enum(unit)))]
+  #[attrix(name = view, on = DeriveInput, no_runtime, shapes(enum(unit)))]
   struct Words {
     #[attrix(item)]
     variants: Vec<Variant>,
@@ -328,14 +335,14 @@ fn shapes() {
 }
 
 #[derive(Attrix)]
-#[attrix(name = view, on = DeriveInput)]
+#[attrix(name = view, on = DeriveInput, no_runtime)]
 struct OfStruct {
   #[attrix(item)]
   types: Fields<Type>,
 }
 
 #[derive(Attrix)]
-#[attrix(name = view, on = DeriveInput)]
+#[attrix(name = view, on = DeriveInput, no_runtime)]
 struct OfEnum {
   #[attrix(item)]
   variants: Vec<syn::Variant>,
@@ -372,7 +379,7 @@ fn elements_that_are_parts() {
 }
 
 #[derive(Attrix)]
-#[attrix(name = view, on = DeriveInput)]
+#[attrix(name = view, on = DeriveInput, no_runtime)]
 struct Mix {
   #[attrix(item)]
   params: Params<Param<OfType, OfConst, OfLifetime>>,
@@ -472,7 +479,7 @@ fn parameters_of_every_kind() {
 
 /// Without a context of its own it reads in that of the `Cx`.
 #[derive(Attrix)]
-#[attrix(name = view, on = syn::Field)]
+#[attrix(name = view, on = syn::Field, no_runtime)]
 struct Anywhere {
   #[attrix(item)]
   at: Place,
@@ -503,7 +510,7 @@ fn one_cx_for_several_items() {
 
 /// The words name two of the parameters, and the item another.
 #[derive(Attrix)]
-#[attrix(name = view, on = DeriveInput)]
+#[attrix(name = view, on = DeriveInput, no_runtime)]
 struct Mixed<'a, V, F, W, const N: usize = 2>
 where
   V: Take<syn::Variant>,
@@ -532,7 +539,7 @@ fn a_struct_with_parameters() {
 
 /// The words name `N` in a text alone, and each parameter by way of `Self`.
 #[derive(Attrix)]
-#[attrix(name = view, on = DeriveInput)]
+#[attrix(name = view, on = DeriveInput, no_runtime)]
 struct Limited<F: Take<syn::Field>, const N: usize> {
   #[attrix(item)]
   fields: Fields<F>,
@@ -550,7 +557,7 @@ impl<F: Take<syn::Field>, const N: usize> Limited<F, N> {
 
 /// The struct names `W` for its `elsewhere` alone.
 #[derive(Attrix)]
-#[attrix(name = view, on = syn::Field, elsewhere(Around<W> = "a type"))]
+#[attrix(name = view, on = syn::Field, no_runtime, elsewhere(Around<W> = "a type"))]
 struct Inner<W: attrix::Value> {
   #[attrix(item)]
   ty: Type,
@@ -592,7 +599,7 @@ impl Take<syn::Field> for Ident2 {
 }
 
 #[derive(Attrix)]
-#[attrix(name = task, on = syn::ItemFn)]
+#[attrix(name = task, on = syn::ItemFn, no_runtime)]
 struct Task {
   #[attrix(item)]
   ident: Ident,

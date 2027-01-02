@@ -253,3 +253,92 @@ struct OneRest;
 /// let _: attrix::Runtime = path.into();
 /// ```
 struct RuntimeBounds;
+
+/// A struct read from an item by itself needs `runtime = ..` or `no_runtime`; a part of another
+/// reader needs neither:
+///
+/// ```
+/// use attrix::{Attrix, Fields, Flag, Runtime, syn};
+///
+/// #[derive(Attrix)]
+/// #[attrix(name = view, on = syn::DeriveInput, runtime = ::demo)]
+/// struct Root {
+///   krate: Runtime,
+///   #[attrix(item)]
+///   fields: Fields<Part>,
+/// }
+///
+/// #[derive(Attrix)]
+/// #[attrix(name = view, on = syn::Field)]
+/// struct Part {
+///   skip: Flag,
+/// }
+///
+/// let item: syn::DeriveInput = syn::parse_str("struct S { #[view(skip)] a: u8 }").unwrap();
+/// let root = Root::from_item(&item).unwrap();
+/// assert!(root.fields.all[0].skip.0);
+/// ```
+///
+/// ```compile_fail,E0277
+/// #[derive(attrix::Attrix)]
+/// #[attrix(name = view, on = attrix::syn::DeriveInput)]
+/// struct Missing {
+///   skip: attrix::Flag,
+/// }
+///
+/// fn read(item: &attrix::syn::DeriveInput) -> attrix::syn::Result<Missing> {
+///   Missing::from_item(item)
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// #[derive(attrix::Attrix)]
+/// #[attrix(name = view, on = attrix::syn::DeriveInput)]
+/// struct Missing {
+///   skip: attrix::Flag,
+/// }
+///
+/// fn read(item: &attrix::syn::DeriveInput, cx: &mut attrix::Cx) -> Option<Missing> {
+///   Missing::read_item(item, cx)
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// #[derive(attrix::Attrix)]
+/// #[attrix(name = view, on = attrix::syn::ItemFn)]
+/// struct Missing {
+///   skip: attrix::Flag,
+/// }
+///
+/// fn read(args: proc_macro2::TokenStream, item: &attrix::syn::ItemFn) -> attrix::syn::Result<Missing> {
+///   Missing::from_args(args, item)
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// #[derive(attrix::Attrix)]
+/// #[attrix(name = view, on = attrix::syn::ItemFn)]
+/// struct Missing {
+///   skip: attrix::Flag,
+/// }
+///
+/// fn read(
+///   args: proc_macro2::TokenStream,
+///   item: &attrix::syn::ItemFn,
+///   cx: &mut attrix::Cx,
+/// ) -> Option<Missing> {
+///   Missing::read_args(args, item, cx)
+/// }
+/// ```
+///
+/// With `runtime = ..`, a separate non-`Runtime` field named `crate` clashes at compile time:
+///
+/// ```compile_fail,E0080
+/// #[derive(attrix::Attrix)]
+/// #[attrix(name = view, on = attrix::syn::DeriveInput, runtime = ::demo)]
+/// struct Clash {
+///   #[attrix(name = crate)]
+///   krate: Option<attrix::syn::Path>,
+/// }
+/// ```
+struct RuntimeOnRoot;

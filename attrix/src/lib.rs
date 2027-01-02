@@ -59,8 +59,8 @@ pub mod __private {
     group::{finish_group, finish_group_or, finish_or, read, rules, state, table_at, table_of},
     input::is_one_of,
     item::{
-      Levels, Shapes, carry, carry_rest, elements, from_args, from_item, has_args, read_args,
-      read_item, shape, take_off, words,
+      HasRuntime, Levels, Root, RuntimeCheck, Shapes, carry, carry_rest, elements, from_args,
+      from_item, has_args, read_args, read_item, shape, take_off, words,
     },
     kinds::runtime,
     place::State,

@@ -25,11 +25,13 @@ pub use walk::{elements, from_args, from_item, has_args, read_args, read_item, t
 /// use syn::{DeriveInput, Ident, Member, Type};
 ///
 /// #[derive(Attrix)]
-/// #[attrix(name = view, on = DeriveInput, shapes(struct(named)))]
+/// #[attrix(name = view, on = DeriveInput, runtime = ::demo, shapes(struct(named)))]
 /// struct Input {
 ///   /// A part of the item: its name.
 ///   #[attrix(item)]
 ///   ident: Ident,
+///   /// The path of the runtime crate, defaulting to `::demo`.
+///   krate: attrix::Runtime,
 ///   /// A word, which holds a name too: `#[view(other = Map)]`.
 ///   other: Option<Ident>,
 ///   #[attrix(item)]
@@ -69,7 +71,7 @@ pub use walk::{elements, from_args, from_item, has_args, read_args, read_item, t
 /// # use attrix::{Attrix, Fields, Flag, syn};
 /// # use syn::{Data, DeriveInput};
 /// #[derive(Attrix)]
-/// #[attrix(name = view, on = DeriveInput, elsewhere(OfEnum = "an enum"))]
+/// #[attrix(name = view, on = DeriveInput, no_runtime, elsewhere(OfEnum = "an enum"))]
 /// struct OfStruct {
 ///   no_new: Flag,
 ///   #[attrix(item)]
@@ -77,7 +79,7 @@ pub use walk::{elements, from_args, from_item, has_args, read_args, read_item, t
 /// }
 ///
 /// #[derive(Attrix)]
-/// #[attrix(name = view, on = DeriveInput, elsewhere(OfStruct = "a struct"))]
+/// #[attrix(name = view, on = DeriveInput, no_runtime, elsewhere(OfStruct = "a struct"))]
 /// struct OfEnum {
 ///   no_match: Flag,
 ///   #[attrix(item)]
@@ -177,6 +179,28 @@ impl<'i, I> At<'i, I> {
 /// The groups that stand on an item and on its elements, and how a text calls each.
 #[doc(hidden)]
 pub type Levels = Vec<(&'static Table, &'static str)>;
+
+/// A struct that is read from an item by itself says which runtime crate its written code names,
+/// or that it has none.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` does not say which runtime crate it names",
+  label = "add `runtime = ::my_crate` or `no_runtime` to `#[attrix(..)]` on `{Self}`",
+  note = "a macro whose written code names items of a runtime crate sets `runtime = ::my_crate`, \
+          so its users get `crate = ..` and `Runtime` writes `::__private`",
+  note = "for a reader that writes no code of a runtime crate, write `no_runtime`"
+)]
+pub trait HasRuntime {}
+
+/// Carries the lifetime of an item call so `HasRuntime` is checked only where a struct is read by
+/// itself.
+#[doc(hidden)]
+pub struct RuntimeCheck<'a>(::core::marker::PhantomData<&'a ()>);
+
+#[doc(hidden)]
+pub trait Root<T: ?Sized> {}
+
+impl<T: ?Sized + HasRuntime> Root<T> for RuntimeCheck<'_> {}
 
 /// What a field with `#[attrix(item)]` may hold: a part of the item `I`.
 ///

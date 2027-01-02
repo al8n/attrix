@@ -36,6 +36,10 @@ fn words(field: &syn::Field) -> syn::Result<Field> {
 Each field is a word. Its type says what the word holds, and whether it has to be there. The
 documentation of the derive has all that can be said of a struct and of a field.
 
+A struct read from an item (`on = DeriveInput`, ..) declares either `runtime = ::demo` or
+`no_runtime`. With `runtime = ..`, users get `crate = path` (bare or quoted) and a field of type
+`Runtime` writes `<path>::__private` via `ToTokens`.
+
 ## Minimum supported Rust version
 
 1.87. A major version of `syn` is a major version of attrix, which re-exports it.
