@@ -220,6 +220,7 @@ pub struct Fault {
   /// Where the word is given first, if this is a second one.
   pub(crate) first: Option<Place>,
   pub(crate) note: &'static str,
+  pub(crate) hint: Option<String>,
 }
 
 impl Fault {
@@ -258,14 +259,35 @@ impl Fault {
     (!self.note.is_empty()).then_some(self.note)
   }
 
+  /// A sentence that the macro's author has attached to this fault, if any.
+  pub fn hint(&self) -> Option<&str> {
+    self.hint.as_deref().filter(|hint| !hint.is_empty())
+  }
+
+  /// Attaches a sentence of the macro's author to this fault, shown in the same error at the same
+  /// place.
+  pub fn set_hint(&mut self, hint: impl Into<String>) {
+    let hint = hint.into();
+    self.hint = (!hint.is_empty()).then_some(hint);
+  }
+
   /// The text, for a front end whose attributes stand between `open` and `close`. In Rust these
   /// are `#[` and `]`, and [`Display`](fmt::Display) writes them.
   pub fn text(&self, open: &str, close: &str) -> String {
-    let text = self.without_note(open, close);
-    match self.note() {
-      Some(note) => format!("{text}: {note}"),
-      None => text,
+    let mut text = self.without_note(open, close);
+    if let Some(note) = self.note() {
+      text.push_str(": ");
+      text.push_str(note);
     }
+    if let Some(hint) = self.hint() {
+      if text.ends_with(['?', '.', '!']) {
+        text.push(' ');
+      } else {
+        text.push_str("; ");
+      }
+      text.push_str(hint);
+    }
+    text
   }
 
   fn without_note(&self, open: &str, close: &str) -> String {

@@ -44,3 +44,42 @@ fn without_attrix_words() {
   cx.add(wrong("no"));
   assert_eq!(texts(cx.finish(None::<()>).expect_err("wrong")), ["no"]);
 }
+
+#[test]
+fn hint_stays_in_the_same_error_at_the_same_span() {
+  #[derive(attrix::Attrix, Clone, Debug)]
+  #[attrix(name = x)]
+  struct Words {
+    flag: Flag,
+    setter: Flag,
+  }
+
+  let item: syn::ItemStruct =
+    syn::parse_str("#[x(flag = true, seter)] struct S;").expect("a struct");
+  let mut cx = Cx::default();
+  let value = Words::read_attributes(item.ident.span(), &item.attrs, &mut cx);
+  assert_eq!(cx.faults().len(), 2);
+  cx.faults_mut()[0].set_hint("write `flag` alone");
+  cx.faults_mut()[1].set_hint("to generate `set_x`, write `setter`");
+  assert_eq!(cx.faults()[0].hint(), Some("write `flag` alone"));
+  assert_eq!(
+    cx.faults()[1].text("@", ""),
+    "unknown word `seter` in `@x(..)`, did you mean `setter`? to generate `set_x`, write `setter`"
+  );
+  // An empty hint clears it.
+  cx.faults_mut()[0].set_hint("");
+  assert_eq!(cx.faults()[0].hint(), None);
+  cx.faults_mut()[0].set_hint("write `flag` alone");
+
+  let err = cx.finish(value).expect_err("wrong");
+  let errors: Vec<_> = err.into_iter().collect();
+  // Exactly 2 errors (one per fault), NOT 4.
+  assert_eq!(errors.len(), 2);
+  assert_eq!(errors[0].to_string(), "write `flag`; write `flag` alone");
+  assert_eq!(errors[0].span().source_text().as_deref(), Some("flag"));
+  assert_eq!(
+    errors[1].to_string(),
+    "unknown word `seter` in `#[x(..)]`, did you mean `setter`? to generate `set_x`, write `setter`"
+  );
+  assert_eq!(errors[1].span().source_text().as_deref(), Some("seter"));
+}
