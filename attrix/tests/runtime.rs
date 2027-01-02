@@ -360,3 +360,96 @@ fn attribute_macro_with_runtime() {
     AttrMacroWithRuntime::from_args(parse_quote!(crate = "::alt"), &item).expect("right");
   assert_eq!(custom.krate.root().to_token_stream().to_string(), ":: alt");
 }
+
+#[test]
+fn beside_private_checks_groups_leading_colons_and_layers() {
+  use attrix::test::beside_private;
+
+  let root: syn::Path = parse_quote!(::demo);
+  let krate = Runtime::new(root.clone());
+
+  // All paths through `__private`, plus unrelated paths, locals, fields, lifetimes, and strings.
+  let clean = quote! {
+    #[allow(dead_code)]
+    impl<'demo, T: #krate::Trait> #krate::Row for S<T> {
+      fn run(&self, demo: u8) -> #krate::Out {
+        let _ = "demo::Row";
+        let _ = other::demo::Row;
+        let _ = self.demo;
+        let _ = demo;
+        use ::demo::__private::{A, B};
+        #krate::Out::new()
+      }
+    }
+  };
+  assert!(beside_private(clean, &root).is_empty());
+
+  // Finds leaks inside `()`, `{}`, `[]`, generics `<...>`, behind leading `::`, after keywords,
+  // and without a leading `::`.
+  let leaky = quote! {
+    #[doc(alias = "ok")]
+    impl<T: ::demo::Trait> ::demo::Marker for #krate::Wrap<::demo::Leak> {
+      fn f(x: [demo::Item; 1], y: &dyn ::demo::DynTrait) -> ::demo::Out {
+        if ::demo::flag() {
+          let _ = ::demo::helper(demo::Arg);
+          use ::demo::{Direct};
+          use demo::*;
+        }
+        return ::demo::Out::new();
+      }
+    }
+  };
+  assert_eq!(
+    beside_private(leaky, &root),
+    [
+      "::demo::Trait",
+      "::demo::Marker",
+      "::demo::Leak",
+      "demo::Item",
+      "::demo::DynTrait",
+      "::demo::Out",
+      "::demo::flag",
+      "::demo::helper",
+      "demo::Arg",
+      "::demo",
+      "demo",
+      "::demo::Out::new",
+    ]
+  );
+
+  // Path without leading `::` still catches `::demo::Row` behind a leading `::`.
+  let bare_root: syn::Path = parse_quote!(demo);
+  assert_eq!(
+    beside_private(
+      quote!(
+        fn f() {
+          let _ = ::demo::Row;
+        }
+      ),
+      &bare_root
+    ),
+    ["::demo::Row"]
+  );
+
+  // Invisible `Delimiter::None` group is walked too.
+  let invisible: proc_macro2::TokenStream = proc_macro2::TokenTree::Group(proc_macro2::Group::new(
+    proc_macro2::Delimiter::None,
+    quote!(::demo::Hidden),
+  ))
+  .into();
+  assert_eq!(beside_private(invisible, &root), ["::demo::Hidden"]);
+
+  // Layered runtime path: `::outer::__private::demo` expects `::outer::__private::demo::__private`.
+  let layer_root: syn::Path = parse_quote!(::outer::__private::demo);
+  let layer_krate = Runtime::new(layer_root.clone());
+  let layer_tokens = quote! {
+    fn f() {
+      let _ = #layer_krate::Good;
+      let _ = ::outer::__private::demo::Bad;
+    }
+  };
+  assert_eq!(
+    beside_private(layer_tokens, &layer_root),
+    ["::outer::__private::demo::Bad"]
+  );
+}

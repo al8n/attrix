@@ -26,6 +26,7 @@ mod reader;
 mod short;
 #[allow(missing_docs)]
 mod table;
+pub mod test;
 #[allow(missing_docs)]
 mod through;
 mod used;

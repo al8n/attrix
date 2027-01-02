@@ -64,6 +64,11 @@ pub fn read_item(item: &syn::DeriveInput) -> syn::Result<Item> {
   Item::from_item(item)
 }
 
+/// Checks emitted tokens against a runtime path from outside the workspace.
+pub fn check_private(krate: &Runtime) -> Vec<String> {
+  attrix::test::beside_private(Default::default(), krate.root())
+}
+
 /// What a type uses.
 pub fn used(generics: &syn::Generics, ty: &syn::Type) -> String {
   format!("{:?}", Used::of(generics, [ty]))

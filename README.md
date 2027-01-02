@@ -37,8 +37,9 @@ Each field is a word. Its type says what the word holds, and whether it has to b
 documentation of the derive has all that can be said of a struct and of a field.
 
 A struct read from an item (`on = DeriveInput`, ..) declares either `runtime = ::demo` or
-`no_runtime`. With `runtime = ..`, users get `crate = path` (bare or quoted) and a field of type
-`Runtime` writes `<path>::__private` via `ToTokens`.
+`no_runtime`. With `runtime = ..`, users get `crate = path` (bare or quoted), a field of type
+`Runtime` writes `<path>::__private` via `ToTokens`, and `attrix::test::beside_private` checks that
+emitted tokens do not bypass `__private`.
 
 ## Minimum supported Rust version
 
