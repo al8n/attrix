@@ -41,8 +41,8 @@ pub use fault::{Fault, Kind, Part};
 pub use input::{check_fixes, read_attributes, read_group};
 pub use item::{At, Body, Docs, Fields, Item, Param, Params, Style, Take};
 pub use kinds::{
-  Any, Arg, Attrs, Bounds, Each, Flag, Func, Given, Key, List, Named, Switch, Text, Typed, WordsOf,
-  bare_or_quoted,
+  Any, Arg, Attrs, Bounds, Each, Flag, Func, Given, Key, List, Named, Runtime, Switch, Text, Typed,
+  WordsOf, bare_or_quoted,
 };
 pub use place::Place;
 pub use read::{Rest, Value, Words};
@@ -62,6 +62,7 @@ pub mod __private {
       Levels, Shapes, carry, carry_rest, elements, from_args, from_item, has_args, read_args,
       read_item, shape, take_off, words,
     },
+    kinds::runtime,
     place::State,
     read::{Form, Grouped, Word},
     short::{Short, write_short},

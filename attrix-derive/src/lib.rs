@@ -45,6 +45,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `Typed` | `x(id: u64, name: String)`: names with their types |
 /// | `WordsOf<T>` | `x(a, b(c))`: names of the words that the group `T` has |
 /// | `Any` | whatever follows the word |
+/// | `Runtime` | a crate path (`::demo`, `"::demo"`), whose `ToTokens` writes `<path>::__private` |
 /// | another struct or enum that derives `Attrix` | `x(..)` with its words |
 /// | `Box<T>`, `Rc<T>`, `Arc<T>` | what `T` is |
 ///

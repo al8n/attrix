@@ -239,3 +239,17 @@ struct NoGroup;
 /// }
 /// ```
 struct OneRest;
+
+/// `Runtime` has no `Deref` to `syn::Path` and no `From<syn::Path>`:
+///
+/// ```compile_fail,E0599
+/// let path: attrix::syn::Path = attrix::syn::parse_str("::demo").unwrap();
+/// let runtime = attrix::Runtime::new(path);
+/// let _ = runtime.segments.len();
+/// ```
+///
+/// ```compile_fail,E0277
+/// let path: attrix::syn::Path = attrix::syn::parse_str("::demo").unwrap();
+/// let _: attrix::Runtime = path.into();
+/// ```
+struct RuntimeBounds;
