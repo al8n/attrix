@@ -347,8 +347,15 @@ impl Cx {
       let is_around = |place| place == level.place || level.also.contains(&place);
       place.path().last() >= Some(&level.first) && around.is_some_and(is_around)
     };
+    let same = |entry: &Written| {
+      entry.word == word
+        || level
+          .table
+          .and_then(|table| table.now(&entry.word, Some(self.context)))
+          .is_some_and(|(now, _)| now == word)
+    };
     let entries = self.written.iter();
-    let mut refused = entries.filter(|(place, entry)| entry.word == word && is_here(place));
+    let mut refused = entries.filter(|(place, entry)| same(entry) && is_here(place));
     refused.any(|(place, _)| self.faults.iter().any(|fault| fault.place.is_in(place)))
   }
 
