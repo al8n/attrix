@@ -68,6 +68,8 @@ struct Name {
   /// It is required only if another word of its group is there.
   optional: bool,
   only: &'static [&'static str],
+  no_alone: &'static [&'static str],
+  no_empty: &'static [&'static str],
   /// Of an earlier name: the one it has now.
   now: Option<&'static str>,
 }
@@ -114,6 +116,8 @@ impl All {
       required: false,
       optional: false,
       only: &[],
+      no_alone: &[],
+      no_empty: &[],
       now: None,
     };
     let pair = Pair {
@@ -334,7 +338,7 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
       .push(" has not both")
       .panic();
   }
-  if own.no_empty && !own.forms.has(Forms::PAREN) {
+  if own.no_empty.is_some() && !own.forms.has(Forms::PAREN) {
     let text = Text::new()
       .tick(table.of)
       .push(": `no_empty` is for a word");
@@ -345,7 +349,7 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
       .panic();
   }
   let has_other = has_eq && !own.no_eq || own.forms.has(Forms::PAREN);
-  if own.no_alone && !(own.forms.has(Forms::ALONE) && has_other) {
+  if own.no_alone.is_some() && !(own.forms.has(Forms::ALONE) && has_other) {
     let text = Text::new()
       .tick(table.of)
       .push(": `no_alone` is for a word");
@@ -356,6 +360,14 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
       .panic();
   }
   let (required, only) = (own.required, own.only);
+  let no_alone = match own.no_alone {
+    Some(contexts) => contexts,
+    None => &[],
+  };
+  let no_empty = match own.no_empty {
+    Some(contexts) => contexts,
+    None => &[],
+  };
   all.add(
     table,
     Name {
@@ -364,6 +376,8 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
       required,
       optional: false,
       only,
+      no_alone,
+      no_empty,
       now: None,
     },
   );
@@ -378,6 +392,8 @@ const fn add_own(all: &mut All, table: &Table, own: &'static Entry) {
         required: false,
         optional: false,
         only,
+        no_alone: &[],
+        no_empty: &[],
         now,
       },
     );
@@ -482,6 +498,8 @@ const fn add_group(all: &mut All, table: &Table, group: &'static Group) {
         continue;
       }
       name.only = &[];
+      name.no_alone = &[];
+      name.no_empty = &[];
     }
     if is_in(name.name, group.hide) {
       if name.required {
@@ -733,21 +751,28 @@ const fn check_contexts(table: &Table, all: &All) {
   while i < all.len {
     let name = &all.names[i];
     i += 1;
-    let mut j = 0;
-    while j < name.only.len() {
-      if second(name.only[j], table.contexts).is_none() {
-        let text = Text::new()
-          .tick(table.of)
-          .push(" is not read in the context ");
-        text
-          .tick(name.only[j])
-          .push(", which its word ")
-          .tick(name.name)
-          .push(" names")
-          .panic();
-      }
-      j += 1;
+    check_context_list(table, name.name, name.only);
+    check_context_list(table, name.name, name.no_alone);
+    check_context_list(table, name.name, name.no_empty);
+  }
+}
+
+#[track_caller]
+const fn check_context_list(table: &Table, word: &'static str, list: &[&str]) {
+  let mut j = 0;
+  while j < list.len() {
+    if second(list[j], table.contexts).is_none() {
+      let text = Text::new()
+        .tick(table.of)
+        .push(" is not read in the context ");
+      text
+        .tick(list[j])
+        .push(", which its word ")
+        .tick(word)
+        .push(" names")
+        .panic();
     }
+    j += 1;
   }
 }
 

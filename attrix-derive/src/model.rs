@@ -183,8 +183,8 @@ pub struct Own {
   pub only: Vec<Name>,
   pub feature: Option<String>,
   pub no_eq: bool,
-  pub no_alone: bool,
-  pub no_empty: bool,
+  pub no_alone: Option<Vec<Name>>,
+  pub no_empty: Option<Vec<Name>>,
   pub allow_same: bool,
   pub join: bool,
   pub doc: String,
@@ -233,8 +233,8 @@ pub struct Words {
   only: Vec<Name>,
   feature: Option<String>,
   no_eq: Option<()>,
-  no_alone: Option<()>,
-  no_empty: Option<()>,
+  no_alone: Option<Vec<Name>>,
+  no_empty: Option<Vec<Name>>,
   allow_same: Option<()>,
   join: Option<()>,
   skip: Option<()>,
@@ -341,9 +341,21 @@ impl Words {
       "only" => input::list(input, &mut self.only, Name::parse),
       "feature" => input::once(&mut self.feature, word, input::value(input, input::text)?),
       "no_eq" => input::once(&mut self.no_eq, word, ()),
-      "no_alone" => input::once(&mut self.no_alone, word, ()),
+      "no_alone" => {
+        let mut contexts = Vec::new();
+        if input::is_open(input) || input.peek(syn::Token![=]) {
+          input::list(input, &mut contexts, Name::parse)?;
+        }
+        input::once(&mut self.no_alone, word, contexts)
+      }
       "allow_same" => input::once(&mut self.allow_same, word, ()),
-      "no_empty" => input::once(&mut self.no_empty, word, ()),
+      "no_empty" => {
+        let mut contexts = Vec::new();
+        if input::is_open(input) || input.peek(syn::Token![=]) {
+          input::list(input, &mut contexts, Name::parse)?;
+        }
+        input::once(&mut self.no_empty, word, contexts)
+      }
       "join" => input::once(&mut self.join, word, ()),
       "skip" => input::once(&mut self.skip, word, ()),
       "rest" => input::once(&mut self.rest, word, ()),
@@ -545,8 +557,8 @@ impl Words {
       only: self.only,
       feature: self.feature,
       no_eq: self.no_eq.is_some(),
-      no_alone: self.no_alone.is_some(),
-      no_empty: self.no_empty.is_some(),
+      no_alone: self.no_alone,
+      no_empty: self.no_empty,
       allow_same: self.allow_same.is_some(),
       join: self.join.is_some(),
       doc,

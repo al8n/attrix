@@ -100,10 +100,10 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
   let written = ident.unraw().to_string();
   cx.enter(place, &written, ident.span(), ident.span());
   let found = match quoted {
-    Some((_, rest)) => Ok((rest, true)),
+    Some((_, rest)) => Ok((rest, Some(cx.context()), true)),
     None => near::entry_or_rest(table, &written, cx),
   };
-  let (entry, is_own) = match found {
+  let (entry, entry_context, is_own) = match found {
     Ok(found) => found,
     Err(kind) => return cx.fault(place, Part::Word, kind),
   };
@@ -113,8 +113,9 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
     (_, true) => Forms::PAREN,
     _ => Forms::ALONE,
   };
-  if !entry.takes().has(form) {
-    return cx.fault(place, Part::Word, Kind::form(&written, entry.takes()));
+  let takes = entry.takes(entry_context);
+  if !takes.has(form) {
+    return cx.fault(place, Part::Word, Kind::form(&written, takes));
   }
   let word = |form| {
     let state = State::At(place.clone());
@@ -141,7 +142,7 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
     cx.fault(place, Part::Word, Kind::TooDeep);
   } else if let Ok((span, content)) = parenthesized(input) {
     cx.value_at(place, span, false);
-    if entry.no_empty && content.is_empty() {
+    if entry.is_no_empty(entry_context) && content.is_empty() {
       return cx.fault(place, Part::Value, Kind::nothing_in(&written));
     }
     cx.open(&written, place.clone());

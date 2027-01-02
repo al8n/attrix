@@ -59,10 +59,10 @@ pub struct Entry {
   pub feature: Option<Feature>,
   /// The user does not write `word = ..`, which the type could read.
   pub no_eq: bool,
-  /// `word` alone is refused.
-  pub no_alone: bool,
-  /// `word()` is refused.
-  pub no_empty: bool,
+  /// `word` alone is refused, in all contexts (`Some(&[])`) or only in the named ones.
+  pub no_alone: Option<&'static [&'static str]>,
+  /// `word()` is refused, in all contexts (`Some(&[])`) or only in the named ones.
+  pub no_empty: Option<&'static [&'static str]>,
   /// The words of its parentheses, if it holds a group.
   pub inside: Option<OtherTable>,
   /// Several of it are read as one.
@@ -84,8 +84,8 @@ impl Entry {
       was: &[],
       feature: None,
       no_eq: false,
-      no_alone: false,
-      no_empty: false,
+      no_alone: None,
+      no_empty: None,
       inside: V::INSIDE,
       joins: false,
       same: false,
@@ -127,13 +127,23 @@ impl Entry {
     Self { same: true, ..self }
   }
 
-  /// The forms that the user may write.
-  pub(crate) fn takes(&self) -> Forms {
+  /// Whether `word` alone is refused in `context`.
+  pub(crate) fn is_no_alone(&self, context: Option<&str>) -> bool {
+    matches_context(self.no_alone, context)
+  }
+
+  /// Whether `word()` is refused in `context`.
+  pub(crate) fn is_no_empty(&self, context: Option<&str>) -> bool {
+    matches_context(self.no_empty, context)
+  }
+
+  /// The forms that the user may write in `context`.
+  pub(crate) fn takes(&self, context: Option<&str>) -> Forms {
     let mut forms = self.forms.0;
     if self.no_eq {
       forms &= !Forms::EQ.0;
     }
-    if self.no_alone {
+    if self.is_no_alone(context) {
       forms &= !Forms::ALONE.0;
     }
     Forms(forms)
@@ -166,6 +176,13 @@ pub struct Group {
   pub optional: bool,
   /// The one of the group's own contexts that it is read in here. `None`: that of the layer above.
   pub context: Option<&'static str>,
+}
+
+fn matches_context(restricted: Option<&[&str]>, context: Option<&str>) -> bool {
+  let Some(contexts) = restricted else {
+    return false;
+  };
+  contexts.is_empty() || context.is_some_and(|context| contexts.contains(&context))
 }
 
 impl Group {
@@ -307,20 +324,25 @@ impl Table {
   };
 
   /// Finds whose the word is. A context of `None` stands for any.
-  pub fn step<'a>(&self, name: &'a str, context: Option<&str>) -> Option<Step<'a>> {
-    self.find(name, context).map(|(step, _)| step)
+  pub fn step<'a>(&self, name: &'a str, context: Option<&'static str>) -> Option<Step<'a>> {
+    self.find(name, context).map(|(step, _, _)| step)
   }
 
-  /// Both answers, so that the way down through the groups is gone once.
-  fn find<'a>(&self, name: &'a str, context: Option<&str>) -> Option<(Step<'a>, &'static Entry)> {
+  /// Both answers and the entry's own context, so that the way down through the groups is gone
+  /// once.
+  fn find<'a>(
+    &self,
+    name: &'a str,
+    context: Option<&'static str>,
+  ) -> Option<(Step<'a>, &'static Entry, Option<&'static str>)> {
     let own = |own: &Entry| own.name == name && own.is_in(context);
     if let Some(own) = self.own.iter().position(own) {
-      return Some((Step::Own(own), &self.own[own]));
+      return Some((Step::Own(own), &self.own[own], context));
     }
     self.groups.iter().enumerate().find_map(|(i, group)| {
       let name = group.inner(name)?;
-      let (_, entry) = group.table.find(name, group.context_in(context))?;
-      Some((Step::Group(i, name), entry))
+      let (_, entry, context) = group.table.find(name, group.context_in(context))?;
+      Some((Step::Group(i, name), entry, context))
     })
   }
 
@@ -344,8 +366,19 @@ impl Table {
   }
 
   /// The entry of a word, by the name that the user writes.
-  pub(crate) fn entry(&self, name: &str, context: Option<&str>) -> Option<&'static Entry> {
-    self.find(name, context).map(|(_, entry)| entry)
+  pub(crate) fn entry(&self, name: &str, context: Option<&'static str>) -> Option<&'static Entry> {
+    self.find(name, context).map(|(_, entry, _)| entry)
+  }
+
+  /// The entry of a word and the context in which its group is read.
+  pub(crate) fn entry_in(
+    &self,
+    name: &str,
+    context: Option<&'static str>,
+  ) -> Option<(&'static Entry, Option<&'static str>)> {
+    self
+      .find(name, context)
+      .map(|(_, entry, context)| (entry, context))
   }
 
   /// The contexts that a word's group is read in, if they are not those of this table.

@@ -155,7 +155,7 @@ impl Paths {
     };
     let word = ident.unraw().to_string();
     cx.enter(place, &word, at, at);
-    let entry = match near::entry(table, &word, cx) {
+    let (entry, _) = match near::entry(table, &word, cx) {
       Ok(entry) => entry,
       Err(kind) => return cx.fault(place, Part::Word, kind),
     };
@@ -270,7 +270,7 @@ fn is_there(table: &'static Table, path: &[Ident], cx: &mut Cx) -> bool {
   match near::entry(table, &word, cx) {
     Err(_) => false,
     Ok(_) if rest.is_empty() => true,
-    Ok(entry) => entry
+    Ok((entry, _)) => entry
       .inside
       .is_some_and(|inside| cx.below(table, &word, |cx| is_there(inside(), rest, cx))),
   }

@@ -85,8 +85,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `join` | the word may stand several times, and all of them are one: `x(a), x(b)` is `x(a, b)`. It holds a group; of an `Each`, the entries with a key stand for themselves |
 /// | `no_eq` | the word is not written as `word = ..`, and a list with one entry is `word(a)` |
 /// | `allow_same` | the same value of a `List`, or the same key of an `Each`, may stand there twice |
-/// | `no_alone` | `word` without anything behind it is refused |
-/// | `no_empty` | `word()` is refused |
+/// | `no_alone`, `no_alone(on_type)` | `word` without anything behind it is refused, everywhere or in the named contexts |
+/// | `no_empty`, `no_empty(on_type)` | `word()` is refused, everywhere or in the named contexts |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |
 ///
 /// A function is a path in quotes, or an expression, such as a closure. `map` and `try_map` take

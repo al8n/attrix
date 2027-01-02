@@ -57,6 +57,10 @@ fn words_that_it_does_not_take() {
         h: Flag,
         #[attrix(not_with(a = true))]
         i: Flag,
+        #[attrix(no_alone())]
+        j: Switch,
+        #[attrix(no_empty, no_empty(on_type))]
+        k: Option<B>,
       }
     }),
     [
@@ -69,6 +73,8 @@ fn words_that_it_does_not_take() {
       "this is a form of the word itself, such as `g(..)`",
       "`needs` names no word",
       "`not_with` takes names alone",
+      "unexpected end of input, there is nothing in these parentheses",
+      "`no_empty` is given twice",
     ]
   );
   assert_eq!(
