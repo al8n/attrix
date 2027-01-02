@@ -203,7 +203,10 @@ pub(crate) fn written(input: ParseStream<'_>, word: &str) -> Option<String> {
   let mut at = input.cursor();
   loop {
     let end = behind(at);
-    if at.ident().is_some_and(|(there, _)| there.unraw() == word) {
+    if at
+      .ident()
+      .is_some_and(|(there, next)| there.unraw() == word && is_word_tail(next))
+    {
       let mut all = TokenStream::new();
       while at != end {
         let (token, next) = at.token_tree()?;
@@ -214,6 +217,13 @@ pub(crate) fn written(input: ParseStream<'_>, word: &str) -> Option<String> {
     }
     (_, at) = end.punct()?;
   }
+}
+
+/// What may stand directly behind a word name: `=`, `(`, `,`, or end of input.
+fn is_word_tail(at: Cursor<'_>) -> bool {
+  ends(at)
+    || at.punct().is_some_and(|(punct, _)| punct.as_char() == '=')
+    || at.group(Delimiter::Parenthesis).is_some()
 }
 
 /// The next comma that is neither between `<` and `>` nor among the arguments of a closure.
@@ -237,14 +247,14 @@ fn comma(mut at: Cursor<'_>, mut last: char) -> Cursor<'_> {
       TokenTree::Punct(punct) => {
         let close = match punct.as_char() {
           '<' => Some(after_angle(at)),
-          '|' if last == '=' => Some(after_bar(at)),
+          '|' if last == '=' || last == '|' => Some(after_bar(at)),
           _ => None,
         };
         // Without its other half it is an operator.
         at = close.flatten().unwrap_or(at);
         punct.as_char()
       }
-      // `= move |a, b| ..`
+      // `= move |a, b| ..`, `|a| move |b, c| ..`
       TokenTree::Ident(ident) if ident == "move" => last,
       _ => ' ',
     };
