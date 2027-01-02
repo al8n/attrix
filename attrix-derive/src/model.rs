@@ -42,6 +42,10 @@ pub struct Container {
   /// The context that its words are read in.
   pub context: Option<Name>,
   pub shapes: Option<Shapes>,
+  /// The default path of the macro's runtime crate.
+  pub runtime: Option<(String, Span)>,
+  /// The reader explicitly writes no code of a runtime crate.
+  pub no_runtime: bool,
 }
 
 impl Container {
@@ -50,6 +54,7 @@ impl Container {
     let (mut key, mut library, mut krate) = (None, None, None);
     let (mut rename_all, mut default, mut alone, mut eq) = (None, None, None, None);
     let (mut on, mut context, mut shapes) = (None, None, None);
+    let (mut runtime, mut no_runtime) = (None, None);
     let mut seen = Vec::new();
     let data = &input.data;
     each(&input.attrs, |word, input| {
@@ -72,10 +77,16 @@ impl Container {
         "on" => input::once(&mut on, word, input::value(input, input::ty)?),
         "context" => input::once(&mut context, word, input::value(input, Name::parse)?),
         "shapes" => input::once(&mut shapes, word, shapes::read(input)?),
+        "runtime" => input::once(
+          &mut runtime,
+          word,
+          (input::value(input, input::runtime_path)?, word.span),
+        ),
+        "no_runtime" => input::once(&mut no_runtime, word, word.span),
         _ => Err(input::unknown(
           word,
           "`name`, `contexts`, `elsewhere`, `key`, `rename_all`, `default`, `alone`, `eq`, `of`, `crate`, \
-         `on`, `context`, `shapes`",
+         `on`, `context`, `shapes`, `runtime`, `no_runtime`",
         )),
       }
     })?;
@@ -85,7 +96,7 @@ impl Container {
         "is for a group of words, and not for a struct that an item is read into",
       ),
       None => (
-        &["context", "shapes"],
+        &["context", "shapes", "runtime", "no_runtime"],
         "needs `on = ..`, the item that is read",
       ),
     };
@@ -93,6 +104,12 @@ impl Container {
       return Err(syn::Error::new(
         word.span,
         format!("`{}` {text}", word.text),
+      ));
+    }
+    if let (Some(_), Some(no_span)) = (&runtime, no_runtime) {
+      return Err(syn::Error::new(
+        no_span,
+        "`no_runtime` cannot stand beside `runtime`",
       ));
     }
     Ok(Self {
@@ -114,6 +131,8 @@ impl Container {
       on,
       context,
       shapes,
+      runtime,
+      no_runtime: no_runtime.is_some(),
     })
   }
 }
@@ -143,6 +162,8 @@ impl Container {
       on: None,
       context: None,
       shapes: None,
+      runtime: None,
+      no_runtime: false,
     }
   }
 }
@@ -162,8 +183,8 @@ pub struct Own {
   pub only: Vec<Name>,
   pub feature: Option<String>,
   pub no_eq: bool,
-  pub no_alone: bool,
-  pub no_empty: bool,
+  pub no_alone: Option<Vec<Name>>,
+  pub no_empty: Option<Vec<Name>>,
   pub allow_same: bool,
   pub join: bool,
   pub doc: String,
@@ -212,8 +233,8 @@ pub struct Words {
   only: Vec<Name>,
   feature: Option<String>,
   no_eq: Option<()>,
-  no_alone: Option<()>,
-  no_empty: Option<()>,
+  no_alone: Option<Vec<Name>>,
+  no_empty: Option<Vec<Name>>,
   allow_same: Option<()>,
   join: Option<()>,
   skip: Option<()>,
@@ -320,9 +341,21 @@ impl Words {
       "only" => input::list(input, &mut self.only, Name::parse),
       "feature" => input::once(&mut self.feature, word, input::value(input, input::text)?),
       "no_eq" => input::once(&mut self.no_eq, word, ()),
-      "no_alone" => input::once(&mut self.no_alone, word, ()),
+      "no_alone" => {
+        let mut contexts = Vec::new();
+        if input::is_open(input) || input.peek(syn::Token![=]) {
+          input::list(input, &mut contexts, Name::parse)?;
+        }
+        input::once(&mut self.no_alone, word, contexts)
+      }
       "allow_same" => input::once(&mut self.allow_same, word, ()),
-      "no_empty" => input::once(&mut self.no_empty, word, ()),
+      "no_empty" => {
+        let mut contexts = Vec::new();
+        if input::is_open(input) || input.peek(syn::Token![=]) {
+          input::list(input, &mut contexts, Name::parse)?;
+        }
+        input::once(&mut self.no_empty, word, contexts)
+      }
       "join" => input::once(&mut self.join, word, ()),
       "skip" => input::once(&mut self.skip, word, ()),
       "rest" => input::once(&mut self.rest, word, ()),
@@ -433,6 +466,15 @@ impl Words {
     self.skip.is_some()
   }
 
+  pub fn is_word(&self) -> bool {
+    self.flatten.is_none()
+      && self.skip.is_none()
+      && self.rest.is_none()
+      && self.map.is_none()
+      && self.item.is_none()
+      && self.carry.is_none()
+  }
+
   pub fn is_default(&self) -> bool {
     self.default.is_some()
   }
@@ -458,7 +500,39 @@ impl Words {
   }
 
   pub fn own(self, of: &Container, name: Name, ty: Type, doc: String) -> syn::Result<Own> {
-    let name = self.name.unwrap_or(name);
+    let name = match (self.name, &of.runtime, self.map.is_none()) {
+      (Some(explicit), Some(_), true)
+        if runtime_shape(&ty).is_some() && explicit.text != "crate" =>
+      {
+        return Err(syn::Error::new(
+          explicit.span,
+          "a `Runtime` field takes the word `crate`",
+        ));
+      }
+      (Some(explicit), _, _) => explicit,
+      (None, Some(_), true) if runtime_shape(&ty).is_some() => Name {
+        text: "crate".to_owned(),
+        span: name.span,
+      },
+      (None, _, _) => name,
+    };
+    let mut default = self.default;
+    if default.is_none() && self.map.is_none() {
+      if let (Some((path, _)), Some(shape)) = (&of.runtime, runtime_shape(&ty)) {
+        let (krate, p) = (&of.krate, of.hidden());
+        match shape {
+          RuntimeShape::Plain => {
+            default = Some(Without::Value(quote!(#p::runtime(#path))));
+          }
+          RuntimeShape::Given => {
+            default = Some(Without::Value(
+              quote!(#krate::Given::from(#p::runtime(#path))),
+            ));
+          }
+          RuntimeShape::Optional => {}
+        }
+      }
+    }
     let (ty, map) = match self.map {
       Some(map) => {
         let p = of.hidden();
@@ -477,14 +551,14 @@ impl Words {
       name,
       ty,
       map,
-      default: self.default,
+      default,
       main: self.main.is_some(),
       rules: self.rules,
       only: self.only,
       feature: self.feature,
       no_eq: self.no_eq.is_some(),
-      no_alone: self.no_alone.is_some(),
-      no_empty: self.no_empty.is_some(),
+      no_alone: self.no_alone,
+      no_empty: self.no_empty,
       allow_same: self.allow_same.is_some(),
       join: self.join.is_some(),
       doc,
@@ -636,4 +710,46 @@ pub fn doc(attrs: &[Attribute]) -> String {
 /// A span that hides the names of the written code from what the author wrote.
 pub fn mixed(span: Span) -> Span {
   span.resolved_at(Span::mixed_site())
+}
+
+/// How a field holds a [`Runtime`](attrix::Runtime) path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeShape {
+  /// `Runtime`
+  Plain,
+  /// `Given<Runtime>`
+  Given,
+  /// `Option<Runtime>`, `Option<Given<Runtime>>`, or `Given<Option<Runtime>>`
+  Optional,
+}
+
+/// Recognizes a field type that holds `Runtime` (directly, in `Given`, or in `Option`).
+pub fn runtime_shape(ty: &Type) -> Option<RuntimeShape> {
+  match ty {
+    Type::Group(group) => runtime_shape(&group.elem),
+    Type::Path(path) if path.qself.is_none() => {
+      let last = path.path.segments.last()?;
+      let name = last.ident.to_string();
+      match (name.as_str(), &last.arguments) {
+        ("Runtime", syn::PathArguments::None) => Some(RuntimeShape::Plain),
+        ("Option", syn::PathArguments::AngleBracketed(args)) if args.args.len() == 1 => {
+          let syn::GenericArgument::Type(inner) = &args.args[0] else {
+            return None;
+          };
+          runtime_shape(inner).map(|_| RuntimeShape::Optional)
+        }
+        ("Given", syn::PathArguments::AngleBracketed(args)) if args.args.len() == 1 => {
+          let syn::GenericArgument::Type(inner) = &args.args[0] else {
+            return None;
+          };
+          match runtime_shape(inner)? {
+            RuntimeShape::Plain | RuntimeShape::Given => Some(RuntimeShape::Given),
+            RuntimeShape::Optional => Some(RuntimeShape::Optional),
+          }
+        }
+        _ => None,
+      }
+    }
+    _ => None,
+  }
 }

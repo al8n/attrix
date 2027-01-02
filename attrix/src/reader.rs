@@ -100,10 +100,10 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
   let written = ident.unraw().to_string();
   cx.enter(place, &written, ident.span(), ident.span());
   let found = match quoted {
-    Some((_, rest)) => Ok((rest, true)),
+    Some((_, rest)) => Ok((rest, Some(cx.context()), true)),
     None => near::entry_or_rest(table, &written, cx),
   };
-  let (entry, is_own) = match found {
+  let (entry, entry_context, is_own) = match found {
     Ok(found) => found,
     Err(kind) => return cx.fault(place, Part::Word, kind),
   };
@@ -113,8 +113,13 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
     (_, true) => Forms::PAREN,
     _ => Forms::ALONE,
   };
-  if !entry.takes().has(form) {
-    return cx.fault(place, Part::Word, Kind::form(&written, entry.takes()));
+  let takes = entry.takes(entry_context);
+  if !takes.has(form) {
+    return cx.fault(
+      place,
+      Part::Word,
+      Kind::form_of(&written, entry, entry_context),
+    );
   }
   let word = |form| {
     let state = State::At(place.clone());
@@ -141,7 +146,7 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
     cx.fault(place, Part::Word, Kind::TooDeep);
   } else if let Ok((span, content)) = parenthesized(input) {
     cx.value_at(place, span, false);
-    if entry.no_empty && content.is_empty() {
+    if entry.is_no_empty(entry_context) && content.is_empty() {
       return cx.fault(place, Part::Value, Kind::nothing_in(&written));
     }
     cx.open(&written, place.clone());
@@ -198,7 +203,10 @@ pub(crate) fn written(input: ParseStream<'_>, word: &str) -> Option<String> {
   let mut at = input.cursor();
   loop {
     let end = behind(at);
-    if at.ident().is_some_and(|(there, _)| there.unraw() == word) {
+    if at
+      .ident()
+      .is_some_and(|(there, next)| there.unraw() == word && is_word_tail(next))
+    {
       let mut all = TokenStream::new();
       while at != end {
         let (token, next) = at.token_tree()?;
@@ -209,6 +217,13 @@ pub(crate) fn written(input: ParseStream<'_>, word: &str) -> Option<String> {
     }
     (_, at) = end.punct()?;
   }
+}
+
+/// What may stand directly behind a word name: `=`, `(`, `,`, or end of input.
+fn is_word_tail(at: Cursor<'_>) -> bool {
+  ends(at)
+    || at.punct().is_some_and(|(punct, _)| punct.as_char() == '=')
+    || at.group(Delimiter::Parenthesis).is_some()
 }
 
 /// The next comma that is neither between `<` and `>` nor among the arguments of a closure.
@@ -232,14 +247,14 @@ fn comma(mut at: Cursor<'_>, mut last: char) -> Cursor<'_> {
       TokenTree::Punct(punct) => {
         let close = match punct.as_char() {
           '<' => Some(after_angle(at)),
-          '|' if last == '=' => Some(after_bar(at)),
+          '|' if last == '=' || last == '|' => Some(after_bar(at)),
           _ => None,
         };
         // Without its other half it is an operator.
         at = close.flatten().unwrap_or(at);
         punct.as_char()
       }
-      // `= move |a, b| ..`
+      // `= move |a, b| ..`, `|a| move |b, c| ..`
       TokenTree::Ident(ident) if ident == "move" => last,
       _ => ' ',
     };

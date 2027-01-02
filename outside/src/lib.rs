@@ -1,8 +1,8 @@
 //! Words of every kind that holds syntax, without a feature of `syn` that attrix does not turn on.
 
 use attrix::{
-  Attrix, Attrs, Bounds, Docs, Each, Fields, Flag, Func, Given, List, Named, Params, Place, Typed,
-  Used, WordsOf, syn,
+  Attrix, Attrs, Bounds, Docs, Each, Fields, Flag, Func, Given, List, Named, Params, Place,
+  Runtime, Typed, Used, WordsOf, syn,
 };
 
 /// A struct.
@@ -37,7 +37,7 @@ pub enum Kind {
 
 /// A whole item.
 #[derive(Attrix, Clone, Debug)]
-#[attrix(name = view, on = syn::DeriveInput, shapes(struct))]
+#[attrix(name = view, on = syn::DeriveInput, runtime = ::demo, shapes(struct))]
 pub struct Item {
   #[attrix(item)]
   pub at: Place,
@@ -47,6 +47,7 @@ pub struct Item {
   pub names: Params<syn::Ident>,
   #[attrix(item)]
   pub fields: Fields<Field>,
+  pub krate: Runtime,
 }
 
 /// A field of it.
@@ -56,6 +57,16 @@ pub struct Field {
   #[attrix(item)]
   pub name: Option<syn::Ident>,
   pub skip: Flag,
+}
+
+/// Reads an item from outside the workspace.
+pub fn read_item(item: &syn::DeriveInput) -> syn::Result<Item> {
+  Item::from_item(item)
+}
+
+/// Checks emitted tokens against a runtime path from outside the workspace.
+pub fn check_private(krate: &Runtime) -> Vec<String> {
+  attrix::test::beside_private(Default::default(), krate.root())
 }
 
 /// What a type uses.

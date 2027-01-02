@@ -278,7 +278,7 @@ fn what_an_optional_group_requires_is_not_required() {
   for text in ["v", "v()", "v(path = a)"] {
     assert!(read::<One<SizeGiven>>(text).is_ok(), "{text}");
   }
-  assert_eq!(faults::<One<PathMissing>>("v"), ["write `v(..)`"]);
+  assert_eq!(faults::<One<PathMissing>>("v"), ["write `v(path = ..)`"]);
 }
 
 #[derive(Attrix, Clone, Debug)]

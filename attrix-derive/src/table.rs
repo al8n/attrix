@@ -48,11 +48,13 @@ impl Container {
     if own.no_eq {
       some.extend(quote!(no_eq: true,));
     }
-    if own.no_alone {
-      some.extend(quote!(no_alone: true,));
+    if let Some(contexts) = &own.no_alone {
+      let contexts = texts(contexts);
+      some.extend(quote!(no_alone: ::core::option::Option::Some(#contexts),));
     }
-    if own.no_empty {
-      some.extend(quote!(no_empty: true,));
+    if let Some(contexts) = &own.no_empty {
+      let contexts = texts(contexts);
+      some.extend(quote!(no_empty: ::core::option::Option::Some(#contexts),));
     }
     if !own.only.is_empty() {
       let only = texts(&own.only);

@@ -241,3 +241,52 @@ fn a_word_under_many_groups_is_found_at_once() {
   }
   assert!(table.step("type", None).is_some());
 }
+
+#[derive(Attrix, Clone, Debug)]
+struct Init {
+  #[attrix(main, was(path))]
+  value: attrix::Arg,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct FieldInit {
+  init: Option<Init>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct TwoRequired {
+  #[attrix(was(path))]
+  value: attrix::Arg,
+  other: u8,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct RenamedRequired {
+  #[attrix(flatten, rename(value = expr))]
+  init: Init,
+}
+
+#[derive(Attrix, Clone, Debug)]
+enum RenamedChoice {
+  #[attrix(was(old))]
+  New,
+}
+
+#[test]
+fn renamed_word_is_not_also_reported_as_missing() {
+  assert_eq!(
+    faults::<FieldInit>("init(path = x)"),
+    ["`path` is now `value`"]
+  );
+  assert_eq!(faults::<Init>("path = x"), ["`path` is now `value`"]);
+  assert_eq!(
+    faults::<RenamedRequired>("path = x"),
+    ["`path` is now `expr`"]
+  );
+  assert_eq!(faults::<RenamedChoice>("old"), ["`old` is now `new`"]);
+  // A different required word that was not tried is still reported as missing.
+  assert_eq!(
+    faults::<TwoRequired>("path = x"),
+    ["`path` is now `value`", "`other` is missing in `#[x(..)]`"]
+  );
+}

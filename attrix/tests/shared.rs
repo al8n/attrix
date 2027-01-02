@@ -21,7 +21,7 @@ struct CommonField {
 }
 
 #[derive(Attrix)]
-#[attrix(name = view, on = DeriveInput)]
+#[attrix(name = view, on = DeriveInput, no_runtime)]
 struct Input {
   #[attrix(item)]
   at: Place,
@@ -132,7 +132,7 @@ fn the_attributes_of_the_item_stay() {
 }
 
 #[derive(Attrix)]
-#[attrix(name = view, on = DeriveInput)]
+#[attrix(name = view, on = DeriveInput, no_runtime)]
 struct Args {
   #[attrix(item)]
   common: Common,

@@ -184,6 +184,7 @@ impl<D: Default + Clone> Nested<D> {
     if !is_inside {
       let place = self.seen.state.at().cloned().unwrap_or(here);
       cx.open(&self.written, place);
+      cx.takes(table_of::<G>());
       cx.also(self.seen.also);
     }
     let value = cx.inside(&G::TABLE, |cx| G::words_finish(self.draft, cx));

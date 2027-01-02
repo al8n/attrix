@@ -89,10 +89,10 @@ pub struct Writer {
 
 impl Writer {
   /// For one word.
-  fn of_word(entry: &Entry) -> Self {
+  fn of_word(entry: &Entry, context: Option<&str>) -> Self {
     Self {
       no_eq: entry.no_eq,
-      no_alone: entry.no_alone,
+      no_alone: entry.is_no_alone(context),
       joins: entry.joins,
       same: entry.same,
       ..Self::default()
@@ -167,7 +167,7 @@ impl Writer {
     self.items.retain(|item| !item.left_out);
     for own in self.items.iter_mut().filter_map(|item| item.own.as_mut()) {
       let found = near::entry_or_rest(table, &own.ident.unraw().to_string(), cx);
-      own.quoted = !matches!(found, Ok((_, true)));
+      own.quoted = !matches!(found, Ok((_, _, true)));
     }
     self
   }
@@ -305,20 +305,21 @@ pub fn word<V: Value>(
   if !out.asks_for(&cx.spell(entry.name)) {
     return;
   }
-  let mut written = Writer::of_word(entry);
+  let context = Some(cx.context());
+  let mut written = Writer::of_word(entry, context);
   let before = cx.faults().len();
   value.value_write(entry.name, &mut written, cx);
   let has_fault = cx.faults().len() > before;
   let is_refused = |item: &Item| match &item.tail {
-    Tail::Alone => entry.no_alone,
+    Tail::Alone => entry.is_no_alone(context),
     Tail::Eq(_) => entry.no_eq,
-    Tail::Paren(all) => entry.no_empty && all.is_empty(),
+    Tail::Paren(all) => entry.is_no_empty(context) && all.is_empty(),
   };
   if written.items.iter().any(is_refused) {
     return unwritten(cx.spell(entry.name), cx);
   }
   let without = default.map(|default| {
-    let mut without = Writer::of_word(entry);
+    let mut without = Writer::of_word(entry, context);
     cx.unheard(|cx| default.value_write(entry.name, &mut without, cx));
     without
   });
@@ -458,7 +459,7 @@ pub fn rest<R: Rest>(
     return;
   }
   let all = |value: &R, cx: &mut Cx| {
-    let mut names = Writer::of_word(entry);
+    let mut names = Writer::of_word(entry, Some(cx.context()));
     value.rest_write(&mut names, cx);
     names
   };

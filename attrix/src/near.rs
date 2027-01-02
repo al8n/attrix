@@ -12,9 +12,13 @@ const MAX_LIST: usize = 12;
 /// The most words that a text lists, in whose parentheses a word stands.
 const MAX_AROUND: usize = 3;
 
-/// The entry of a word that can be written here, or why it cannot.
-pub(crate) fn entry(table: &Table, word: &str, cx: &Cx) -> Result<&'static Entry, Kind> {
-  let Some(entry) = table.entry(word, Some(cx.context())) else {
+/// The entry of a word that can be written here and its context, or why it cannot.
+pub(crate) fn entry(
+  table: &Table,
+  word: &str,
+  cx: &Cx,
+) -> Result<(&'static Entry, Option<&'static str>), Kind> {
+  let Some((entry, context)) = table.entry_in(word, Some(cx.context())) else {
     return Err(refusal(table, word, cx));
   };
   match entry.off() {
@@ -23,7 +27,7 @@ pub(crate) fn entry(table: &Table, word: &str, cx: &Cx) -> Result<&'static Entry
       feature: feature.name.to_owned(),
       of: feature.of.to_owned(),
     }),
-    None => Ok(entry),
+    None => Ok((entry, context)),
   }
 }
 
@@ -32,11 +36,11 @@ pub(crate) fn entry_or_rest(
   table: &Table,
   word: &str,
   cx: &Cx,
-) -> Result<(&'static Entry, bool), Kind> {
+) -> Result<(&'static Entry, Option<&'static str>, bool), Kind> {
   let here = Some(cx.context());
   let rest = table.rest().filter(|_| table.entry(word, here).is_none());
   let Some((_, rest)) = rest else {
-    return entry(table, word, cx).map(|entry| (entry, false));
+    return entry(table, word, cx).map(|(entry, context)| (entry, context, false));
   };
   if let Some(kind) = at_another_place(table, word, cx) {
     return Err(kind);
@@ -51,7 +55,7 @@ pub(crate) fn entry_or_rest(
       word,
       near: near.to_owned(),
     }),
-    None => Ok((rest, true)),
+    None => Ok((rest, here, true)),
   }
 }
 

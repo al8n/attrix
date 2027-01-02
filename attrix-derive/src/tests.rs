@@ -57,6 +57,10 @@ fn words_that_it_does_not_take() {
         h: Flag,
         #[attrix(not_with(a = true))]
         i: Flag,
+        #[attrix(no_alone())]
+        j: Switch,
+        #[attrix(no_empty, no_empty(on_type))]
+        k: Option<B>,
       }
     }),
     [
@@ -69,6 +73,8 @@ fn words_that_it_does_not_take() {
       "this is a form of the word itself, such as `g(..)`",
       "`needs` names no word",
       "`not_with` takes names alone",
+      "unexpected end of input, there is nothing in these parentheses",
+      "`no_empty` is given twice",
     ]
   );
   assert_eq!(
@@ -184,6 +190,76 @@ fn what_a_struct_of_an_item_does_not_take() {
         struct A {}
       ),
       "`enum` is given twice",
+    ),
+    (
+      parse_quote!(
+        #[attrix(runtime = ::demo)]
+        struct A {}
+      ),
+      "`runtime` needs `on = ..`",
+    ),
+    (
+      parse_quote!(
+        #[attrix(no_runtime)]
+        struct A {}
+      ),
+      "`no_runtime` needs `on = ..`",
+    ),
+    (
+      parse_quote!(
+        #[attrix(runtime = ::demo)]
+        enum A {
+          B,
+        }
+      ),
+      "`runtime` needs `on = ..`",
+    ),
+    (
+      parse_quote!(
+        #[attrix(no_runtime)]
+        enum A {
+          B,
+        }
+      ),
+      "`no_runtime` needs `on = ..`",
+    ),
+    (
+      parse_quote!(
+        #[attrix(name = view, on = DeriveInput, runtime = ::demo, no_runtime)]
+        struct A {}
+      ),
+      "`no_runtime` cannot stand beside `runtime`",
+    ),
+    (
+      parse_quote!(
+        #[attrix(on = DeriveInput, runtime = ::demo)]
+        struct A {}
+      ),
+      "`runtime` brings the word `crate`, and no attribute has it",
+    ),
+    (
+      parse_quote!(
+        #[attrix(name = view, on = DeriveInput, runtime = api::crate)]
+        struct A {}
+      ),
+      "`crate` can stand only at the start of a path",
+    ),
+    (
+      parse_quote!(
+        #[attrix(name = view, on = DeriveInput, runtime = ::crate)]
+        struct A {}
+      ),
+      "`crate` can stand only at the start of a path",
+    ),
+    (
+      parse_quote!(
+        #[attrix(name = view, on = DeriveInput, runtime = ::demo)]
+        struct A {
+          #[attrix(name = other)]
+          krate: Runtime,
+        }
+      ),
+      "a `Runtime` field takes the word `crate`",
     ),
   ] {
     let errors = wrong(input);

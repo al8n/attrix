@@ -10,7 +10,7 @@ use syn::{
 use crate::{
   group,
   input::{Map, Name},
-  model::{Body, Container, Words, collect, mixed},
+  model::{Body, Container, Words, collect, mixed, runtime_shape},
   own_self,
 };
 
@@ -31,7 +31,7 @@ enum What {
 
 enum One {
   Part(Box<Part>),
-  Word(Ident, Box<Field>),
+  Word(Ident, Box<Field>, bool),
 }
 
 fn field(field: &Field, of: &Container) -> syn::Result<One> {
@@ -41,8 +41,9 @@ fn field(field: &Field, of: &Container) -> syn::Result<One> {
     let text = "`main` is for a group of words, and not for a struct that an item is read into";
     return Err(syn::Error::new(word.span, text));
   }
+  let is_runtime = words.is_word() && runtime_shape(&field.ty).is_some();
   let Some((carry, with)) = words.part() else {
-    return Ok(One::Word(ident, Box::new(field.clone())));
+    return Ok(One::Word(ident, Box::new(field.clone()), is_runtime));
   };
   let own = |name: &&Name| of.names.iter().any(|own| own.text == name.text);
   if let Some(name) = carry.iter().flatten().find(own) {
@@ -71,23 +72,29 @@ pub fn expand(
   for one in collect(named.named.iter().map(|one| field(one, of)))? {
     match one {
       One::Part(part) => parts.push(*part),
-      One::Word(ident, field) => words.push((ident, *field)),
+      One::Word(ident, field, is_runtime) => words.push((ident, *field, is_runtime)),
     }
   }
-  if let (Some((ident, _)), true) = (words.first(), of.names.is_empty()) {
+  if let (Some((ident, _, _)), true) = (words.first(), of.names.is_empty()) {
     let text = format!(
       "`{ident}` is a word, and no attribute has it: give the struct a `name = ..`. \
        A part of the item has `#[attrix(item)]`"
     );
     return Err(syn::Error::new(ident.span(), text));
   }
+  if let (Some((_, span)), true) = (&of.runtime, of.names.is_empty()) {
+    let text = "`runtime` brings the word `crate`, and no attribute has it: give the struct a \
+                `name = ..`";
+    return Err(syn::Error::new(*span, text));
+  }
   let (krate, p, ident) = (&of.krate, of.hidden(), &of.ident);
   let (generics, args, bounds) = of.generics.split_for_impl();
-  // Without words of its own it may still name those of another group.
-  let (group, beside) = match words.is_empty() && of.elsewhere.is_empty() {
+  let add_runtime = of.runtime.is_some() && !words.iter().any(|(_, _, is_runtime)| *is_runtime);
+  // Without words of its own it may still name those of another group, or carry `crate`.
+  let (group, beside) = match words.is_empty() && of.elsewhere.is_empty() && !add_runtime {
     true => (quote!(()), None),
     false => {
-      let (ty, code) = beside(of, &words)?;
+      let (ty, code) = beside(of, &words, add_runtime)?;
       (ty, Some(code))
     }
   };
@@ -150,7 +157,7 @@ pub fn expand(
     }
   });
   let idents = parts.iter().map(|part| &part.ident);
-  let of_words = words.iter().map(|(ident, _)| ident);
+  let of_words = words.iter().map(|(ident, _, _)| ident);
   let name = names.first().map_or("", |name| name.as_str());
   let context = match &of.context {
     Some(Name { text, .. }) => quote!(::core::option::Option::Some(#text)),
@@ -162,10 +169,17 @@ pub fn expand(
   });
   let ways_in = ways_in(of, on, name);
   let itself = quote_spanned!(mixed(ident.span())=> #ident #args);
+  let root = (of.runtime.is_some() || of.no_runtime).then(|| {
+    quote! {
+      #[automatically_derived]
+      impl #generics #p::HasRuntime for #itself #bounds {}
+    }
+  });
   Ok(quote_spanned! {Span::mixed_site()=>
     #[allow(unused_variables, unreachable_pub, single_use_lifetimes, clippy::needless_update)]
     const _: () = {
       #beside
+      #root
 
       #[automatically_derived]
       impl #generics #p::Grouped for #itself #bounds {
@@ -234,7 +248,10 @@ fn ways_in(of: &Container, on: &Type, name: &str) -> TokenStream {
       ///
       /// All faults, as one error.
       #[allow(dead_code)]
-      #vis fn from_item(item: &#on) -> #krate::syn::Result<Self> {
+      #vis fn from_item<'__attrix>(item: &'__attrix #on) -> #krate::syn::Result<Self>
+      where
+        #p::RuntimeCheck<'__attrix>: #p::Root<Self>,
+      {
         #p::from_item(item, #name)
       }
 
@@ -244,7 +261,13 @@ fn ways_in(of: &Container, on: &Type, name: &str) -> TokenStream {
       ///
       /// All faults, as one error.
       #[allow(dead_code)]
-      #vis fn from_args(args: #p::TokenStream, item: &#on) -> #krate::syn::Result<Self> {
+      #vis fn from_args<'__attrix>(
+        args: #p::TokenStream,
+        item: &'__attrix #on,
+      ) -> #krate::syn::Result<Self>
+      where
+        #p::RuntimeCheck<'__attrix>: #p::Root<Self>,
+      {
         #p::from_args(args, item, #name)
       }
     }
@@ -254,32 +277,54 @@ fn ways_in(of: &Container, on: &Type, name: &str) -> TokenStream {
 
     /// Reads the item, with its elements, and puts all faults into `cx`.
     #[allow(dead_code)]
-    #vis fn read_item(item: &#on, cx: &mut #krate::Cx) -> ::core::option::Option<Self> {
+    #vis fn read_item<'__attrix>(
+      item: &'__attrix #on,
+      cx: &mut #krate::Cx,
+    ) -> ::core::option::Option<Self>
+    where
+      #p::RuntimeCheck<'__attrix>: #p::Root<Self>,
+    {
       #p::read_item(item, #name, cx)
     }
 
     /// The same for an attribute macro, whose arguments are the words of the item itself.
     #[allow(dead_code)]
-    #vis fn read_args(
+    #vis fn read_args<'__attrix>(
       args: #p::TokenStream,
-      item: &#on,
+      item: &'__attrix #on,
       cx: &mut #krate::Cx,
-    ) -> ::core::option::Option<Self> {
+    ) -> ::core::option::Option<Self>
+    where
+      #p::RuntimeCheck<'__attrix>: #p::Root<Self>,
+    {
       #p::read_args(args, item, #name, cx)
     }
   }
 }
 
 /// The group of the words, with the parameters that these name: its type, and its code.
-fn beside(of: &Container, words: &[(Ident, Field)]) -> syn::Result<(TokenStream, TokenStream)> {
-  let all = words.iter().map(|(_, field)| field.to_token_stream());
+fn beside(
+  of: &Container,
+  words: &[(Ident, Field, bool)],
+  add_runtime: bool,
+) -> syn::Result<(TokenStream, TokenStream)> {
+  let all = words.iter().map(|(_, field, _)| field.to_token_stream());
   let others = of.elsewhere.iter().map(|(ty, _)| ty.to_token_stream());
   let generics = named_in(all.chain(others).collect(), of);
   let group = of.beside(generics);
-  let fields = words.iter().map(|(_, field)| field.clone()).collect();
+  let mut named: syn::punctuated::Punctuated<Field, syn::Token![,]> =
+    words.iter().map(|(_, field, _)| field.clone()).collect();
+  if add_runtime {
+    let krate = &of.krate;
+    let extra: FieldsNamed = syn::parse_quote!({
+      #[attrix(name = crate)]
+      __attrix_runtime: ::core::option::Option<#krate::Runtime>
+    });
+    named.extend(extra.named);
+  }
   let fields = Fields::Named(FieldsNamed {
     brace_token: Default::default(),
-    named: fields,
+    named,
   });
   let body = Body::read(&group, &of.ident, &fields)?;
   let code = group::expand(&group, &body);
@@ -403,6 +448,8 @@ impl Container {
       on: None,
       context: None,
       shapes: None,
+      runtime: self.runtime.clone(),
+      no_runtime: false,
     }
   }
 }

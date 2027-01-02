@@ -6,7 +6,7 @@ use crate::{
   cx::Cx,
   group::table_of,
   input::{is_one_of, read_args_of, read_attributes_of},
-  item::{At, Item, Take},
+  item::{At, Item, Root, RuntimeCheck, Take},
   place::Place,
   read::Words,
 };
@@ -22,24 +22,33 @@ fn begin<'i, I: Item>(item: &'i I, name: &'static str, cx: &mut Cx) -> At<'i, I>
 }
 
 /// Reads an item with its elements.
-pub fn read_item<I: Item, T: Take<I>>(item: &I, name: &'static str, cx: &mut Cx) -> Option<T> {
+pub fn read_item<'a, I: Item, T: Take<I>>(item: &'a I, name: &'static str, cx: &mut Cx) -> Option<T>
+where
+  RuntimeCheck<'a>: Root<T>,
+{
   T::take(&begin(item, name, cx), cx)
 }
 
 /// The same, and all faults are one error.
-pub fn from_item<I: Item, T: Take<I>>(item: &I, name: &'static str) -> syn::Result<T> {
+pub fn from_item<'a, I: Item, T: Take<I>>(item: &'a I, name: &'static str) -> syn::Result<T>
+where
+  RuntimeCheck<'a>: Root<T>,
+{
   let mut cx = Cx::default();
   let value = read_item(item, name, &mut cx);
   cx.finish(value)
 }
 
 /// Reads an item whose words are the arguments of an attribute macro.
-pub fn read_args<I: Item, T: Take<I>>(
+pub fn read_args<'a, I: Item, T: Take<I>>(
   args: TokenStream,
-  item: &I,
+  item: &'a I,
   name: &'static str,
   cx: &mut Cx,
-) -> Option<T> {
+) -> Option<T>
+where
+  RuntimeCheck<'a>: Root<T>,
+{
   let at = begin(item, name, cx);
   let old = cx.args.replace(args);
   let value = T::take(&at, cx);
@@ -48,11 +57,14 @@ pub fn read_args<I: Item, T: Take<I>>(
 }
 
 /// The same, and all faults are one error.
-pub fn from_args<I: Item, T: Take<I>>(
+pub fn from_args<'a, I: Item, T: Take<I>>(
   args: TokenStream,
-  item: &I,
+  item: &'a I,
   name: &'static str,
-) -> syn::Result<T> {
+) -> syn::Result<T>
+where
+  RuntimeCheck<'a>: Root<T>,
+{
   let mut cx = Cx::default();
   let value = read_args(args, item, name, &mut cx);
   cx.finish(value)

@@ -314,6 +314,32 @@ fn words_of_different_contexts_may_share_a_name() {
     other,
     "`Top` is not read in the context `rest`, which its word `skip` names"
   );
+  let bad_no_alone = refused(Table {
+    own: const {
+      &[Entry {
+        no_alone: Some(&["rest"]),
+        ..Entry::of::<attrix::Switch>("on")
+      }]
+    },
+    ..CONTEXTS
+  });
+  assert_eq!(
+    bad_no_alone,
+    "`Top` is not read in the context `rest`, which its word `on` names"
+  );
+  let bad_no_empty = refused(Table {
+    own: const {
+      &[Entry {
+        no_empty: Some(&["rest"]),
+        ..Entry::of::<Option<attrix::List<u8>>>("ids")
+      }]
+    },
+    ..CONTEXTS
+  });
+  assert_eq!(
+    bad_no_empty,
+    "`Top` is not read in the context `rest`, which its word `ids` names"
+  );
 }
 
 #[test]

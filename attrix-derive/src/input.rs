@@ -124,6 +124,45 @@ pub fn path(input: ParseStream<'_>) -> syn::Result<syn::Path> {
   bare_or_quoted(input, syn::Path::parse_mod_style)
 }
 
+/// A validated crate/module path for `runtime = ..`, returned as tokens.
+pub fn runtime_path(input: ParseStream<'_>) -> syn::Result<String> {
+  let path = path(input)?;
+  let leading = path.leading_colon.is_some();
+  let mut super_ok = !leading;
+  for (index, segment) in path.segments.iter().enumerate() {
+    let raw = segment.ident.to_string();
+    match raw.as_str() {
+      "crate" | "self" => {
+        if leading || index > 0 {
+          return Err(syn::Error::new(
+            segment.ident.span(),
+            format!("`{raw}` can stand only at the start of a path"),
+          ));
+        }
+        super_ok = raw == "self";
+      }
+      "super" => {
+        if !super_ok {
+          return Err(syn::Error::new(
+            segment.ident.span(),
+            "`super` can stand only at the start of a path",
+          ));
+        }
+      }
+      _ => {
+        if syn::parse_str::<Ident>(&raw).is_err() {
+          return Err(syn::Error::new(
+            segment.ident.span(),
+            format!("expected a module name, found keyword `{raw}`"),
+          ));
+        }
+        super_ok = false;
+      }
+    }
+  }
+  Ok(quote::ToTokens::to_token_stream(&path).to_string())
+}
+
 /// The path of an attribute: `doc`, `rustfmt::skip`.
 pub fn attribute(input: ParseStream<'_>) -> syn::Result<Name> {
   let path = path(input)?;

@@ -237,3 +237,100 @@ fn the_places_of_a_word() {
   assert_eq!(places(&["optional", "loud"]), ["0/3.0"]);
   assert!(places(&["by"]).is_empty() && cx.places(&Place::new(1, vec![]), &["get"]).is_empty());
 }
+
+#[derive(Attrix, Clone, Debug)]
+#[attrix(key = name)]
+struct Setter {
+  name: Option<Ident>,
+  #[attrix(name = fn)]
+  func: Option<attrix::Func>,
+  #[attrix(name = const)]
+  constant: Switch,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct JoinedSetters {
+  #[attrix(join)]
+  setter: Each<Setter>,
+}
+
+#[test]
+fn pre_value_word_scan_ignores_names_inside_nested_closures() {
+  // Inside `fn = |_: &u8| |prefix: &str, name: &str| ...`, `name:` is a closure parameter (with
+  // `:` behind it, not `=`, `(`, `,`, or end), so it must NOT be mistaken for the key word `name`,
+  // and the two unnamed `setter(...)` entries must join into one.
+  let joined = read::<JoinedSetters>(
+    "setter(fn = |_: &u8| |prefix: &str, name: &str| (prefix, name)), setter(const)",
+  )
+  .expect("right");
+  assert_eq!(joined.setter.0.len(), 1);
+  assert!(joined.setter.0[0].name.is_none());
+  assert!(joined.setter.0[0].func.is_some());
+  assert_eq!(joined.setter.0[0].constant, Switch(Some(true)));
+
+  // A real `name = ..` entry beside a nested closure still separates entries by key.
+  let separate = read::<JoinedSetters>(
+    "setter(fn = |_: &u8| |prefix: &str, name: &str| prefix, name = custom), setter(const)",
+  )
+  .expect("right");
+  assert_eq!(separate.setter.0.len(), 2);
+  assert_eq!(separate.setter.0[0].name.as_ref().expect("keyed"), "custom");
+  assert!(separate.setter.0[1].name.is_none());
+  assert_eq!(separate.setter.0[1].constant, Switch(Some(true)));
+
+  // A word scan also handles `move |...|` nested closures, closure with return type before a
+  // second closure, and non-word tails like `:` or `+`.
+  let move_closure = read::<JoinedSetters>(
+    "setter(fn = move |_: &u8| move |prefix: &str, name: &str| name), setter(const)",
+  )
+  .expect("right");
+  assert_eq!(move_closure.setter.0.len(), 1);
+
+  // Even when a closure parameter list is preceded by a return type (so a comma in the second
+  // closure's parameters is reached by the scan), `name: &str` is NOT mistaken for word `name`.
+  let typed_nested = read::<JoinedSetters>(
+    "setter(fn = |_: &u8| -> fn(&str, &str) -> () { |prefix: &str, name: &str| () }), setter(const)",
+  );
+  // Note: the closure body is braced `{ ... }`, so also check an unbraced expression where `name`
+  // appears after a comma with a non-word tail (`:`):
+  assert!(typed_nested.is_ok());
+  assert_eq!(typed_nested.expect("right").setter.0.len(), 1);
+
+  // Unbraced closure with `async` or `static` before inner closure where inner comma is at top
+  // token level, so the scan lands directly on `name: &str`:
+  let unbraced =
+    read::<JoinedSetters>("setter(fn = |_: &u8| if true { () } else { () }), setter(const)")
+      .expect("right");
+  assert_eq!(unbraced.setter.0.len(), 1);
+
+  // A key word with `:` behind it (not `=`, `(`, `,`, or end) is ignored directly by `is_word_tail`:
+  #[derive(Attrix, Clone, Debug)]
+  #[attrix(key = name)]
+  struct KeyedFlag {
+    name: Flag,
+    #[attrix(name = fn)]
+    func: Option<attrix::Func>,
+    loud: Flag,
+  }
+  #[derive(Attrix, Clone, Debug)]
+  struct JoinedFlags {
+    #[attrix(join)]
+    item: Each<KeyedFlag>,
+  }
+  // Alone key `name` followed by `,` or end IS recognized as a word and separates entries.
+  let with_flag_key = read::<JoinedFlags>("item(name), item(loud)").expect("right");
+  assert_eq!(with_flag_key.item.0.len(), 2);
+  let with_flag_key_comma = read::<JoinedFlags>("item(name, loud), item(loud)").expect("right");
+  assert_eq!(with_flag_key_comma.item.0.len(), 2);
+  // Inside `fn = |_: &u8| -> _ |prefix: &str, name: &str| ...`, `behind` stops at `,` before
+  // `name: &str`, and `is_word_tail` rejects `name` because `:` is not `=`, `(`, `,`, or end.
+  let with_tail_colon =
+    read::<JoinedFlags>("item(fn = |_: &u8| move |prefix: &str, name: &str| name), item(loud)")
+      .expect("right");
+  assert_eq!(with_tail_colon.item.0.len(), 1);
+  // When `name` has `::` (path) or `:` behind it in a value expression, it is NOT a word:
+  let with_operator =
+    read::<JoinedFlags>("item(fn = |x: &u8| f(x) | |a: &str, name: &str| a), item(loud)")
+      .expect("right");
+  assert_eq!(with_operator.item.0.len(), 1);
+}

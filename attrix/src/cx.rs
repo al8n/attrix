@@ -158,6 +158,32 @@ impl Cx {
     &self.faults
   }
 
+  /// Mutable access to the faults raised so far, to attach a [`Fault::set_hint`] before turning
+  /// them into a [`syn::Error`].
+  ///
+  /// ```
+  /// # use attrix::{Attrix, Cx, Flag, Kind, syn};
+  /// #[derive(Attrix, Clone, Debug)]
+  /// #[attrix(name = view)]
+  /// struct View {
+  ///   setter: Flag,
+  /// }
+  ///
+  /// let item: syn::ItemStruct = syn::parse_str("#[view(set)] struct S;").unwrap();
+  /// let mut cx = Cx::default();
+  /// let value = View::read_attributes(item.ident.span(), &item.attrs, &mut cx);
+  /// for fault in cx.faults_mut() {
+  ///   if matches!(fault.kind(), Kind::Unknown { word, .. } if word == "set") {
+  ///     fault.set_hint("to generate `set_x`, write `setter`");
+  ///   }
+  /// }
+  /// let err = cx.finish(value).unwrap_err();
+  /// assert_eq!(err.into_iter().count(), 1);
+  /// ```
+  pub fn faults_mut(&mut self) -> &mut [Fault] {
+    &mut self.faults
+  }
+
   /// All that is wrong so far, each at its token and in the order of the items, and then the author's
   /// own errors. `None` if nothing is wrong.
   pub fn error(&self) -> Option<syn::Error> {
@@ -265,6 +291,7 @@ impl Cx {
       near,
       first: None,
       note: "",
+      hint: None,
     });
   }
 
@@ -320,8 +347,15 @@ impl Cx {
       let is_around = |place| place == level.place || level.also.contains(&place);
       place.path().last() >= Some(&level.first) && around.is_some_and(is_around)
     };
+    let same = |entry: &Written| {
+      entry.word == word
+        || level
+          .table
+          .and_then(|table| table.now(&entry.word, Some(self.context)))
+          .is_some_and(|(now, _)| now == word)
+    };
     let entries = self.written.iter();
-    let mut refused = entries.filter(|(place, entry)| entry.word == word && is_here(place));
+    let mut refused = entries.filter(|(place, entry)| same(entry) && is_here(place));
     refused.any(|(place, _)| self.faults.iter().any(|fault| fault.place.is_in(place)))
   }
 

@@ -222,7 +222,7 @@ fn a_group_whose_required_word_is_fixed_may_stand_alone() {
   assert_eq!(seven.expect("right").tagged.tag, 7);
   assert_eq!(
     value_of::<Tagged>("v").expect_err("wrong"),
-    ["write `v(..)`"]
+    ["write `v(tag = ..)`"]
   );
 }
 
@@ -503,4 +503,108 @@ fn what_is_quoted_keeps_its_self() {
   assert_eq!(quotes.list, parse_quote!(Vec<Self>));
   assert_eq!(quotes.one, Some(parse_quote!(Self)));
   assert_eq!(quotes.size, 3);
+}
+
+#[derive(Attrix, Clone, Debug)]
+#[attrix(contexts(on_type = "the struct", on_field = "a field"))]
+struct ByContext {
+  #[attrix(no_alone(on_type), no_empty(on_type))]
+  seq: Option<shared::Options>,
+  #[attrix(no_alone = on_type)]
+  enabled: Switch,
+  #[attrix(no_alone, no_empty)]
+  both: Option<shared::Options>,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct FlattenedOnType {
+  #[attrix(flatten(context = on_type))]
+  inner: ByContext,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct FlattenedOnField {
+  #[attrix(flatten(context = on_field))]
+  inner: ByContext,
+}
+
+#[test]
+fn no_alone_and_no_empty_by_context() {
+  // In `on_type`: `seq` alone and `seq()` are refused; `enabled` alone is refused.
+  assert_eq!(
+    read_in::<ByContext>("on_type", "seq").expect_err("wrong"),
+    ["write `seq(..)`"]
+  );
+  assert_eq!(
+    read_in::<ByContext>("on_type", "seq()").expect_err("wrong"),
+    ["`seq()` names nothing"]
+  );
+  assert_eq!(
+    read_in::<ByContext>("on_type", "enabled").expect_err("wrong"),
+    ["write `enabled = ..`"]
+  );
+  let on_type = read_in::<ByContext>("on_type", "seq(loud), enabled = true").expect("right");
+  assert_eq!(
+    write_in("on_type", &on_type).as_deref(),
+    Ok("seq (loud) , enabled = true")
+  );
+
+  // In `on_field`: `seq` alone, `seq()`, and `enabled` alone are all allowed!
+  let on_field = read_in::<ByContext>("on_field", "seq, enabled").expect("right");
+  assert!(on_field.seq.is_some() && on_field.enabled == Switch(Some(true)));
+  assert_eq!(
+    write_in("on_field", &on_field).as_deref(),
+    Ok("seq , enabled")
+  );
+  assert!(read_in::<ByContext>("on_field", "seq()").is_ok());
+
+  // Bare `no_alone` and `no_empty` still hold for every context.
+  for context in ["on_type", "on_field"] {
+    assert_eq!(
+      read_in::<ByContext>(context, "both").expect_err("wrong"),
+      ["write `both(..)`"]
+    );
+    assert_eq!(
+      read_in::<ByContext>(context, "both()").expect_err("wrong"),
+      ["`both()` names nothing"]
+    );
+  }
+
+  // Through `flatten(context = ..)`, the group's fixed context decides `no_alone` and `no_empty`.
+  assert_eq!(faults::<FlattenedOnType>("seq"), ["write `seq(..)`"]);
+  assert_eq!(
+    faults::<FlattenedOnType>("seq()"),
+    ["`seq()` names nothing"]
+  );
+  assert!(read::<FlattenedOnField>("seq, enabled").is_ok());
+  assert!(read::<FlattenedOnField>("seq()").is_ok());
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct TryNew {
+  name: Option<Ident>,
+  error: Type,
+}
+
+#[derive(Attrix, Clone, Debug)]
+#[attrix(alone = Self { error: syn::parse_quote!(Error) })]
+struct AloneOrError {
+  error: Type,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Ctors {
+  try_new: Option<TryNew>,
+  #[attrix(no_alone)]
+  checked: Option<AloneOrError>,
+}
+
+#[test]
+fn a_word_with_a_required_option_and_no_alone_names_that_option() {
+  assert_eq!(faults::<Ctors>("try_new"), ["write `try_new(error = ..)`"]);
+  assert_eq!(
+    faults::<Ctors>("try_new = Err"),
+    ["write `try_new(error = ..)`"]
+  );
+  assert_eq!(faults::<Ctors>("checked"), ["write `checked(error = ..)`"]);
 }

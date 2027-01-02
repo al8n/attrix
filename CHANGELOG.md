@@ -38,6 +38,11 @@ opens a new, empty `## Unreleased` above it.
   knows, and `Any` is a word of which nothing is known.
 - `Given` has the places of all entries that were joined, and may stand in an `Each` and be flattened.
   `Cx::places` finds a word below any place, and `Cx::in_context` reads an item in another context.
+- `runtime = ..` and `no_runtime` on item readers, the `Runtime` kind (writing `<path>::__private`),
+  and `attrix::test::beside_private`.
+- `Fault::set_hint` / `Cx::faults_mut` for author hints in the same error, context-scoped `no_alone`
+  and `no_empty`, naming a single required option in form faults, suppressing missing-option faults
+  after renamed words, and requiring a word delimiter in pre-value word scans.
 - The kinds `Bounds`, `Attrs`, `Typed` and `WordsOf`, a list of the words that a group has.
 - A crate that depends on attrix builds without the feature `extra-traits` of `syn`.
 - `on = ..`: a struct is read from a whole item, its words, its parts and its elements, with all faults

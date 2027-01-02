@@ -4,7 +4,10 @@ use std::fmt;
 
 use proc_macro2::Span;
 
-use crate::{place::Place, table::Forms};
+use crate::{
+  place::Place,
+  table::{Entry, Forms},
+};
 
 /// The part of an entry that a fault is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,8 +184,13 @@ impl Kind {
   }
 
   /// The same for a word that stands in the parentheses of another one.
-  pub(crate) fn form_in(around: &str, word: &str, forms: Forms) -> Self {
-    match Self::form(word, forms) {
+  pub(crate) fn form_in(
+    around: &str,
+    word: &str,
+    entry: &Entry,
+    context: Option<&'static str>,
+  ) -> Self {
+    match Self::form_of(word, entry, context) {
       Self::Form { word, takes } => Self::Form {
         word,
         takes: takes
@@ -191,6 +199,28 @@ impl Kind {
           .collect(),
       },
       kind => kind,
+    }
+  }
+
+  pub(crate) fn form_of(word: &str, entry: &Entry, context: Option<&'static str>) -> Self {
+    let forms = entry.takes(context);
+    let paren = (!forms.has(Forms::ALONE))
+      .then(|| single_required(entry, context))
+      .flatten();
+    let paren = match paren {
+      Some(req) => format!("({req})"),
+      None => "(..)".to_owned(),
+    };
+    let all = [
+      (Forms::ALONE, ""),
+      (Forms::EQ, " = .."),
+      (Forms::PAREN, paren.as_str()),
+    ];
+    let takes = all.iter().filter(|(form, _)| forms.has(*form));
+    let takes = takes.map(|(_, rest)| format!("{word}{rest}")).collect();
+    Self::Form {
+      word: word.to_owned(),
+      takes,
     }
   }
 
@@ -209,6 +239,25 @@ impl Kind {
   }
 }
 
+fn single_required(entry: &Entry, context: Option<&'static str>) -> Option<String> {
+  let table = entry.inside?();
+  let required = table.required_words(context);
+  let [(name, req, req_ctx)] = required.as_slice() else {
+    return None;
+  };
+  let takes = req.takes(*req_ctx);
+  let tail = if takes.has(Forms::EQ) {
+    " = .."
+  } else if takes.has(Forms::PAREN) {
+    "(..)"
+  } else if takes.has(Forms::ALONE) {
+    ""
+  } else {
+    return None;
+  };
+  Some(format!("{name}{tail}"))
+}
+
 /// Something that is wrong, and its place.
 #[derive(Clone, Debug)]
 pub struct Fault {
@@ -220,6 +269,7 @@ pub struct Fault {
   /// Where the word is given first, if this is a second one.
   pub(crate) first: Option<Place>,
   pub(crate) note: &'static str,
+  pub(crate) hint: Option<String>,
 }
 
 impl Fault {
@@ -258,14 +308,35 @@ impl Fault {
     (!self.note.is_empty()).then_some(self.note)
   }
 
+  /// A sentence that the macro's author has attached to this fault, if any.
+  pub fn hint(&self) -> Option<&str> {
+    self.hint.as_deref().filter(|hint| !hint.is_empty())
+  }
+
+  /// Attaches a sentence of the macro's author to this fault, shown in the same error at the same
+  /// place.
+  pub fn set_hint(&mut self, hint: impl Into<String>) {
+    let hint = hint.into();
+    self.hint = (!hint.is_empty()).then_some(hint);
+  }
+
   /// The text, for a front end whose attributes stand between `open` and `close`. In Rust these
   /// are `#[` and `]`, and [`Display`](fmt::Display) writes them.
   pub fn text(&self, open: &str, close: &str) -> String {
-    let text = self.without_note(open, close);
-    match self.note() {
-      Some(note) => format!("{text}: {note}"),
-      None => text,
+    let mut text = self.without_note(open, close);
+    if let Some(note) = self.note() {
+      text.push_str(": ");
+      text.push_str(note);
     }
+    if let Some(hint) = self.hint() {
+      if text.ends_with(['?', '.', '!']) {
+        text.push(' ');
+      } else {
+        text.push_str("; ");
+      }
+      text.push_str(hint);
+    }
+    text
   }
 
   fn without_note(&self, open: &str, close: &str) -> String {

@@ -91,7 +91,7 @@ fn short_and_long() {
   );
   assert_eq!(
     read("from").expect_err("wrong"),
-    ["write `from = ..` or `from(..)`"]
+    ["write `from = ..` or `from(type = ..)`"]
   );
 }
 

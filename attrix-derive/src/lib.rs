@@ -45,6 +45,7 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `Typed` | `x(id: u64, name: String)`: names with their types |
 /// | `WordsOf<T>` | `x(a, b(c))`: names of the words that the group `T` has |
 /// | `Any` | whatever follows the word |
+/// | `Runtime` | a crate path (`::demo`, `"::demo"`), whose `ToTokens` writes `<path>::__private` |
 /// | another struct or enum that derives `Attrix` | `x(..)` with its words |
 /// | `Box<T>`, `Rc<T>`, `Arc<T>` | what `T` is |
 ///
@@ -84,8 +85,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `join` | the word may stand several times, and all of them are one: `x(a), x(b)` is `x(a, b)`. It holds a group; of an `Each`, the entries with a key stand for themselves |
 /// | `no_eq` | the word is not written as `word = ..`, and a list with one entry is `word(a)` |
 /// | `allow_same` | the same value of a `List`, or the same key of an `Each`, may stand there twice |
-/// | `no_alone` | `word` without anything behind it is refused |
-/// | `no_empty` | `word()` is refused |
+/// | `no_alone`, `no_alone(on_type)` | `word` without anything behind it is refused, everywhere or in the named contexts |
+/// | `no_empty`, `no_empty(on_type)` | `word()` is refused, everywhere or in the named contexts |
 /// | `feature = "rand"` | the word is refused without that feature of the macro's crate |
 ///
 /// A function is a path in quotes, or an expression, such as a closure. `map` and `try_map` take
@@ -149,6 +150,8 @@ use syn::{DeriveInput, parse_macro_input};
 /// | `context = on_field` | the context that its words are read in. Without it, it is that of the `Cx`, and `from_item` is not written if the struct has contexts |
 /// | `shapes(struct, enum)` | the items that the macro is for. Behind each may stand how the fields are written, `struct(named, unit)`: `named`, `tuple`, `newtype`, which is a tuple of one field, and `unit`; of an enum it is about each variant, and `not_empty` asks for one. For a variant it is `shapes(named, unit)` |
 /// | `shapes(.., subject = "`View`", note = "..")` | what the texts begin with, and what stands behind them |
+/// | `runtime = ::demo` | the default path of the macro's runtime crate. Brings the word `crate = path` (bare or quoted), which a field of kind `Runtime` takes without needing any option. Without such a field, `crate` is still taken and checked |
+/// | `no_runtime` | says that a struct read by itself writes no code of a runtime crate. A struct read by `from_item`, `read_item`, `from_args` or `read_args` has to carry either `runtime = ..` or `no_runtime`; a part of another reader (such as a field or a variant) needs neither |
 ///
 /// On a field:
 ///
