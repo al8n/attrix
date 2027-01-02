@@ -415,6 +415,30 @@ impl Table {
     all
   }
 
+  /// Required words that a user may write at this level, in order.
+  pub(crate) fn required_words(
+    &self,
+    context: Option<&'static str>,
+  ) -> Vec<(&'static str, &'static Entry, Option<&'static str>)> {
+    if self.choice {
+      return Vec::new();
+    }
+    let own = self
+      .own
+      .iter()
+      .filter(|own| own.required && own.is_in(context));
+    let mut all: Vec<_> = own.map(|own| (own.name, own, context)).collect();
+    for group in self.groups.iter().filter(|group| !group.optional) {
+      let words = group
+        .table
+        .required_words(group.context_in(context))
+        .into_iter();
+      let shown = words.filter(|(name, _, _)| group.shows(name));
+      all.extend(shown.map(|(name, entry, ctx)| (group.outer(name), entry, ctx)));
+    }
+    all
+  }
+
   /// What the user writes now for a name of an earlier version: the word, and what is behind it.
   pub(crate) fn now(
     &self,

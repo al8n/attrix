@@ -4,7 +4,10 @@ use std::fmt;
 
 use proc_macro2::Span;
 
-use crate::{place::Place, table::Forms};
+use crate::{
+  place::Place,
+  table::{Entry, Forms},
+};
 
 /// The part of an entry that a fault is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,8 +184,13 @@ impl Kind {
   }
 
   /// The same for a word that stands in the parentheses of another one.
-  pub(crate) fn form_in(around: &str, word: &str, forms: Forms) -> Self {
-    match Self::form(word, forms) {
+  pub(crate) fn form_in(
+    around: &str,
+    word: &str,
+    entry: &Entry,
+    context: Option<&'static str>,
+  ) -> Self {
+    match Self::form_of(word, entry, context) {
       Self::Form { word, takes } => Self::Form {
         word,
         takes: takes
@@ -191,6 +199,28 @@ impl Kind {
           .collect(),
       },
       kind => kind,
+    }
+  }
+
+  pub(crate) fn form_of(word: &str, entry: &Entry, context: Option<&'static str>) -> Self {
+    let forms = entry.takes(context);
+    let paren = (!forms.has(Forms::ALONE))
+      .then(|| single_required(entry, context))
+      .flatten();
+    let paren = match paren {
+      Some(req) => format!("({req})"),
+      None => "(..)".to_owned(),
+    };
+    let all = [
+      (Forms::ALONE, ""),
+      (Forms::EQ, " = .."),
+      (Forms::PAREN, paren.as_str()),
+    ];
+    let takes = all.iter().filter(|(form, _)| forms.has(*form));
+    let takes = takes.map(|(_, rest)| format!("{word}{rest}")).collect();
+    Self::Form {
+      word: word.to_owned(),
+      takes,
     }
   }
 
@@ -207,6 +237,25 @@ impl Kind {
       takes,
     }
   }
+}
+
+fn single_required(entry: &Entry, context: Option<&'static str>) -> Option<String> {
+  let table = entry.inside?();
+  let required = table.required_words(context);
+  let [(name, req, req_ctx)] = required.as_slice() else {
+    return None;
+  };
+  let takes = req.takes(*req_ctx);
+  let tail = if takes.has(Forms::EQ) {
+    " = .."
+  } else if takes.has(Forms::PAREN) {
+    "(..)"
+  } else if takes.has(Forms::ALONE) {
+    ""
+  } else {
+    return None;
+  };
+  Some(format!("{name}{tail}"))
 }
 
 /// Something that is wrong, and its place.

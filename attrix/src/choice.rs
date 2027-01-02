@@ -86,7 +86,7 @@ pub(crate) fn short<G: Words>(draft: &mut G::Draft, word: &Word<'_>, cx: &mut Cx
   let (place, name) = (word.place(cx), ident.unraw().to_string());
   let wrong = match near::entry(&G::TABLE, &name, cx) {
     Ok((entry, context)) if entry.takes(context).has(Forms::ALONE) => None,
-    Ok((entry, context)) => Some(Kind::form_in(word.written, &name, entry.takes(context))),
+    Ok((entry, context)) => Some(Kind::form_in(word.written, &name, entry, context)),
     Err(kind) => Some(kind),
   };
   cx.open(word.written, place.clone());

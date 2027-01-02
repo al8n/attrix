@@ -115,7 +115,11 @@ fn entry(table: &Table, input: ParseStream<'_>, place: &Place, cx: &mut Cx, take
   };
   let takes = entry.takes(entry_context);
   if !takes.has(form) {
-    return cx.fault(place, Part::Word, Kind::form(&written, takes));
+    return cx.fault(
+      place,
+      Part::Word,
+      Kind::form_of(&written, entry, entry_context),
+    );
   }
   let word = |form| {
     let state = State::At(place.clone());

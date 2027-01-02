@@ -222,7 +222,7 @@ fn a_group_whose_required_word_is_fixed_may_stand_alone() {
   assert_eq!(seven.expect("right").tagged.tag, 7);
   assert_eq!(
     value_of::<Tagged>("v").expect_err("wrong"),
-    ["write `v(..)`"]
+    ["write `v(tag = ..)`"]
   );
 }
 
@@ -578,4 +578,33 @@ fn no_alone_and_no_empty_by_context() {
   );
   assert!(read::<FlattenedOnField>("seq, enabled").is_ok());
   assert!(read::<FlattenedOnField>("seq()").is_ok());
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct TryNew {
+  name: Option<Ident>,
+  error: Type,
+}
+
+#[derive(Attrix, Clone, Debug)]
+#[attrix(alone = Self { error: syn::parse_quote!(Error) })]
+struct AloneOrError {
+  error: Type,
+}
+
+#[derive(Attrix, Clone, Debug)]
+struct Ctors {
+  try_new: Option<TryNew>,
+  #[attrix(no_alone)]
+  checked: Option<AloneOrError>,
+}
+
+#[test]
+fn a_word_with_a_required_option_and_no_alone_names_that_option() {
+  assert_eq!(faults::<Ctors>("try_new"), ["write `try_new(error = ..)`"]);
+  assert_eq!(
+    faults::<Ctors>("try_new = Err"),
+    ["write `try_new(error = ..)`"]
+  );
+  assert_eq!(faults::<Ctors>("checked"), ["write `checked(error = ..)`"]);
 }
